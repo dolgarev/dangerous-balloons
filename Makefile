@@ -26,7 +26,7 @@ test: image
 		-v "$(CURDIR)":/src \
 		-w /src \
 		$(IMAGE) \
-		bash -c 'gprbuild -P tests/tests.gpr && ./bin/test_level_transition && ./bin/test_balloon_spawn'
+		bash -c 'gprbuild -P tests/tests.gpr && ./bin/test_level_transition && ./bin/test_balloon_spawn && ./bin/test_maze_random'
 
 clean:
 	rm -rf obj bin

@@ -1,6 +1,7 @@
-with Settings;  use Settings;
-with Maze;      use Maze;
-with Game_State; use Game_State;
+with Settings;    use Settings;
+with Maze;        use Maze;
+with Game_State;  use Game_State;
+with Random_Utils;
 
 package body Game_Logic is
 
@@ -65,14 +66,6 @@ package body Game_Logic is
         (Settings.Initial_Balloons - 1) + Current_Level;
       Pick            : Positive;
       Chosen          : Cell_Position;
-
-      function Random_Index (Limit : Positive) return Positive is
-         Value : constant Integer :=
-           (abs (Rand_Int.Random (Gen)) - 1) * 100
-           + (abs (Rand_Int.Random (Gen)) - 1);
-      begin
-         return (Value mod Limit) + 1;
-      end Random_Index;
    begin
       for I in Balloons'Range loop
          Balloons (I) :=
@@ -98,7 +91,8 @@ package body Game_Logic is
       end if;
 
       for I in 1 .. Spawn_Count loop
-         Pick := Random_Index (Candidate_Count - I + 1);
+         Pick := Random_Utils.Random_Below
+                   (Gen, Candidate_Count - I + 1) + 1;
          Chosen := Candidates (Pick);
          Candidates (Pick) := Candidates (Candidate_Count - I + 1);
          Balloons (I).Active     := True;
@@ -117,7 +111,7 @@ package body Game_Logic is
       Player_Death_Tick := 0;
 
       if New_Layout then
-         Maze.Generate (Grid, Rand_Int.Random (Gen));
+         Maze.Generate (Grid, Random_Utils.Random_Seed (Gen));
          Spawn_Balloons;
          Level_Backup   := Grid;
          Balloon_Backup := Balloons;
@@ -151,13 +145,13 @@ package body Game_Logic is
 
    procedure Reset_Game (Seed : Integer; Keep_Level : Boolean := False) is
    begin
-      Rand_Int.Reset (Gen, Seed);
+      Random_Utils.Reset (Gen, Seed);
       Reset_Game_State (Keep_Level);
    end Reset_Game;
 
    procedure Reset_Game (Keep_Level : Boolean := False) is
    begin
-      Rand_Int.Reset (Gen);
+      Random_Utils.Reset (Gen);
       Reset_Game_State (Keep_Level);
    end Reset_Game;
 
@@ -341,7 +335,7 @@ package body Game_Logic is
 
    function Choose_Item return Maze.Cell_Type is
       Item_Roll : constant Integer :=
-        (abs (Rand_Int.Random (Gen)) mod 100) + 1;
+        Random_Utils.Random_Below (Gen, 100) + 1;
    begin
       if Item_Roll <= Settings.Item_Life_Prob then
          return Maze.Item_Life;
@@ -356,7 +350,7 @@ package body Game_Logic is
 
    procedure Destroy_Brick (R, C : Integer) is
       Roll : constant Integer :=
-        (abs (Rand_Int.Random (Gen)) mod 100) + 1;
+        Random_Utils.Random_Below (Gen, 100) + 1;
    begin
       Score := Score + Score_Brick;
       if Roll <= Settings.Item_Appear_Prob then
@@ -468,7 +462,7 @@ package body Game_Logic is
       procedure Random_Move (B : in out Balloon_Rec) is
          Try_Dir : Integer;
       begin
-         Try_Dir := (abs (Rand_Int.Random (Gen)) mod 4);
+         Try_Dir := Random_Utils.Random_Below (Gen, 4);
 
           if B.Dir_R /= 0 or B.Dir_C /= 0 then
              declare
@@ -476,7 +470,7 @@ package body Game_Logic is
                 NC : constant Integer := B.Col + B.Dir_C;
              begin
                 if Balloon_Can_Enter (NR, NC) then
-                   if Rand_Int.Random (Gen) < 70 then
+                   if Random_Utils.Random_Below (Gen, 100) < 70 then
                       B.Row := NR;
                       B.Col := NC;
                       return;

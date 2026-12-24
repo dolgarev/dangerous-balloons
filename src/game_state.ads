@@ -1,7 +1,7 @@
 with Maze;
 with Settings;
 with Ada.Calendar;
-with Ada.Numerics.Discrete_Random;
+with Random_Utils;
 
 package Game_State is
    
@@ -46,9 +46,7 @@ package Game_State is
 
    Next_Tick : Ada.Calendar.Time;
 
-   subtype Rand_Range is Integer range 1 .. 100;
-   package Rand_Int is new Ada.Numerics.Discrete_Random (Rand_Range);
-   Gen : Rand_Int.Generator;
+   Gen : Random_Utils.Generator;
 
    Quit_Requested : Boolean := False;
    Victory_Screen : Boolean := False;
