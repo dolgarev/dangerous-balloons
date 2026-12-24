@@ -2,11 +2,12 @@ project Tests is
    for Source_Dirs use ("../src", ".");
    for Object_Dir use "../obj/tests";
    for Exec_Dir use "../bin";
-   for Main use ("test_level_transition.adb");
+   for Main use ("test_level_transition.adb", "test_balloon_spawn.adb");
    for Languages use ("Ada");
 
    package Builder is
       for Executable ("test_level_transition.adb") use "test_level_transition";
+      for Executable ("test_balloon_spawn.adb") use "test_balloon_spawn";
    end Builder;
 
    package Compiler is

@@ -5,6 +5,7 @@ package Game_Logic is
    procedure Reset_Game (Seed : Integer; Keep_Level : Boolean := False);
    procedure Reset_Game (Keep_Level : Boolean := False);
    procedure Reset_Level (New_Layout : Boolean := True);
+   procedure Spawn_Balloons;
    procedure Lose_Life;
    procedure Move_Player (Dir : Direction);
    procedure Place_Bomb;

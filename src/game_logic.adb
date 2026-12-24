@@ -52,32 +52,62 @@ package body Game_Logic is
    end Apply_Pending_Level_Change;
 
    procedure Spawn_Balloons is
-      Placed      : Integer          := 0;
-      R, C_Idx    : Integer;
-      Max_Spawn   : constant Integer :=
+      type Cell_Position is record
+         Row : Integer;
+         Col : Integer;
+      end record;
+      type Cell_Position_Array is
+        array (1 .. Maze.Max_Rows * Maze.Max_Cols) of Cell_Position;
+
+      Candidates      : Cell_Position_Array;
+      Candidate_Count : Natural := 0;
+      Spawn_Count     : Integer;
+      Max_Spawn       : constant Integer :=
         (Settings.Initial_Balloons - 1) + Current_Level;
-      Max_Attempts : constant Integer := Maze.Max_Rows * Maze.Max_Cols;
-      Attempts     : Integer          := 0;
+      Pick            : Positive;
+      Chosen          : Cell_Position;
+
+      function Random_Index (Limit : Positive) return Positive is
+         Value : constant Integer :=
+           (abs (Rand_Int.Random (Gen)) - 1) * 100
+           + (abs (Rand_Int.Random (Gen)) - 1);
+      begin
+         return (Value mod Limit) + 1;
+      end Random_Index;
    begin
       for I in Balloons'Range loop
-         Balloons (I).Active     := False;
-         Balloons (I).Death_Tick := 0;
+         Balloons (I) :=
+           (Active => False, Row => 0, Col => 0,
+            Dir_R => 0, Dir_C => 0, Death_Tick => 0);
       end loop;
 
-      while (Placed < Max_Spawn) and then (Placed < Balloons'Last)
-        and then (Attempts < Max_Attempts)
-      loop
-         Attempts := Attempts + 1;
-         R     := (abs (Rand_Int.Random (Gen)) mod Maze.Max_Rows) + 1;
-         C_Idx := (abs (Rand_Int.Random (Gen)) mod Maze.Max_Cols) + 1;
-         if Grid (R, C_Idx) = Maze.Empty and then ((R > 4) or (C_Idx > 4)) then
-            Placed                   := Placed + 1;
-            Balloons (Placed).Active := True;
-            Balloons (Placed).Row    := R;
-            Balloons (Placed).Col    := C_Idx;
-            Balloons (Placed).Dir_R  := 0;
-            Balloons (Placed).Dir_C  := 0;
-         end if;
+      for R in 1 .. Maze.Max_Rows loop
+         for C in 1 .. Maze.Max_Cols loop
+            if Grid (R, C) = Maze.Empty and then ((R > 4) or (C > 4)) then
+               Candidate_Count := Candidate_Count + 1;
+               Candidates (Candidate_Count) := (Row => R, Col => C);
+            end if;
+         end loop;
+      end loop;
+
+      Spawn_Count := Max_Spawn;
+      if Spawn_Count > Balloons'Length then
+         Spawn_Count := Balloons'Length;
+      end if;
+      if Spawn_Count > Candidate_Count then
+         Spawn_Count := Candidate_Count;
+      end if;
+
+      for I in 1 .. Spawn_Count loop
+         Pick := Random_Index (Candidate_Count - I + 1);
+         Chosen := Candidates (Pick);
+         Candidates (Pick) := Candidates (Candidate_Count - I + 1);
+         Balloons (I).Active     := True;
+         Balloons (I).Row        := Chosen.Row;
+         Balloons (I).Col        := Chosen.Col;
+         Balloons (I).Dir_R      := 0;
+         Balloons (I).Dir_C      := 0;
+         Balloons (I).Death_Tick := 0;
       end loop;
    end Spawn_Balloons;
 
