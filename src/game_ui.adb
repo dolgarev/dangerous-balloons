@@ -376,14 +376,19 @@ package body Game_UI is
      (L_Off : Line_Position; C_Off : Column_Position;
       L_Count : Line_Count; C_Count : Column_Count)
    is
+      function Timer_Char (Timer : Integer) return Character is
+         Clamped : constant Integer :=
+           Integer'Max (0, Integer'Min (9, Timer));
+      begin
+         return Character'Val (Character'Pos ('0') + Clamped);
+      end Timer_Char;
    begin
       for I in Bombs'Range loop
          if Bombs (I).Active and then Bombs (I).Explosion_Tick = 0 then
             Draw_Cell
               (L_Off, C_Off, L_Count, C_Count,
                Bombs (I).Row, Bombs (I).Col,
-               String'[1 =>
-                 Character'Val (Character'Pos ('0') + Bombs (I).Timer)],
+               String'[1 => Timer_Char (Bombs (I).Timer)],
                Color_Bomb_ID);
          end if;
       end loop;
@@ -501,7 +506,10 @@ package body Game_UI is
       L_Off   : Line_Position;
       Row     : Line_Position;
       M1      : constant String := "  C O N G R A T U L A T I O N S !  ";
-      M2      : constant String := "  YOU CLEARED ALL 10 LEVELS!  ";
+      M2      : constant String :=
+        "  YOU CLEARED ALL " &
+        Ada.Strings.Fixed.Trim (Settings.Max_Levels'Image, Ada.Strings.Both) &
+        " LEVELS!  ";
       M3      : constant String := "  PRESS SPACE TO RESTART  ";
    begin
       Get_Size (Standard_Window, L_Count, C_Count);
