@@ -7,6 +7,11 @@ with Ada.Strings.Fixed;
 
 package body Game_UI is
 
+   function Is_Quit_Key (Key : Key_Code) return Boolean is
+   begin
+      return Key = Character'Pos ('q') or else Key = Character'Pos ('Q');
+   end Is_Quit_Key;
+
    function Pad (V : Integer; N : Positive) return String is
       use Ada.Strings.Fixed;
       use Ada.Strings;
@@ -34,6 +39,93 @@ package body Game_UI is
          end if;
       end;
    end Center_Text;
+
+   function Cell_Visible
+     (L_Off : Line_Position; C_Off : Column_Position;
+      R, C : Integer;
+      L_Count : Line_Count; C_Count : Column_Count) return Boolean
+   is
+   begin
+      return (Integer (L_Off) + (R - 1) < Integer (L_Count))
+        and then (Integer (C_Off) + (C - 1) < Integer (C_Count));
+   end Cell_Visible;
+
+   procedure Move_To_Cell
+     (L_Off : Line_Position; C_Off : Column_Position; R, C : Integer)
+   is
+   begin
+      Move_Cursor
+        (Standard_Window,
+         L_Off + Line_Position (R - 1),
+         C_Off + Column_Position (C - 1));
+   end Move_To_Cell;
+
+   procedure Draw_Cell
+     (L_Off : Line_Position; C_Off : Column_Position;
+      L_Count : Line_Count; C_Count : Column_Count;
+      R, C : Integer;
+      Text : String;
+      Color : Color_Pair;
+      Blink : Boolean := False;
+      Reverse_Video : Boolean := False)
+   is
+   begin
+      if Cell_Visible (L_Off, C_Off, R, C, L_Count, C_Count) then
+         Move_To_Cell (L_Off, C_Off, R, C);
+         Set_Character_Attributes
+           (Standard_Window,
+            Attr  => (Reverse_Video => Reverse_Video,
+                      Blink         => Blink,
+                      others        => False),
+            Color => Color);
+         Add (Standard_Window, Text);
+      end if;
+   end Draw_Cell;
+
+   procedure Draw_Message
+     (L_Off : Line_Position; C_Off : Column_Position;
+      L_Count : Line_Count;
+      Row_Offset : Integer;
+      Text : String;
+      Color : Color_Pair;
+      Blink : Boolean := False)
+   is
+   begin
+      if Integer (L_Off) + Row_Offset < Integer (L_Count) then
+         Move_Cursor
+           (Standard_Window,
+            L_Off + Line_Position (Row_Offset),
+            C_Off + Column_Position ((Maze.Max_Cols - Text'Length) / 2));
+         Set_Character_Attributes
+           (Standard_Window,
+            Attr  => (Blink => Blink, others => False),
+            Color => Color);
+         Add (Standard_Window, Text);
+      end if;
+   end Draw_Message;
+
+   procedure Draw_Status_Line
+     (L_Off : Line_Position; L_Count : Line_Count; C_Count : Column_Count)
+   is
+      Status  : constant String  :=
+        " LEVEL: " & Pad (Current_Level, 2) & "   SCORE: " &
+        Pad (Score, 5) & "   LIVES: " & Pad (Lives, 2) & " ";
+      Padding : constant Integer :=
+        (Integer (C_Count) - Status'Length) / 2;
+      Pad_Str :
+        constant String
+          (1 .. (if Padding > 0 then Padding else 0)) :=
+        [others => ' '];
+   begin
+      if Integer (L_Off) + Maze.Max_Rows + 1 < Integer (L_Count) then
+         Move_Cursor
+           (Standard_Window,
+            L_Off + Line_Position (Maze.Max_Rows + 1), 0);
+         Set_Character_Attributes
+           (Standard_Window, Color => Color_Status_ID);
+         Add (Standard_Window, Pad_Str & Status);
+      end if;
+   end Draw_Status_Line;
 
    procedure Initialize_Colors is
    begin
@@ -114,11 +206,79 @@ package body Game_UI is
       Refresh (Standard_Window);
    end Draw_Splash;
 
+   procedure Draw_Level_Selection
+     (Row : Line_Position; Current_Selection : Integer)
+   is
+   begin
+      Erase (Standard_Window);
+
+      Set_Character_Attributes
+        (Standard_Window, Color => Color_Balloon_H_ID);
+      Center_Text (Row, "  S E L E C T   L E V E L  ");
+
+      Set_Character_Attributes (Standard_Window, Color => Color_Player_ID);
+      Center_Text
+        (Row + 2,
+         "Choose starting level (1-" & Pad (Settings.Max_Levels, 2) & ")");
+
+      Set_Character_Attributes (Standard_Window, Color => Color_Dead_ID);
+      Center_Text
+        (Row + 4, ">>>  Level " & Pad (Current_Selection, 2) & "  <<<");
+
+      Set_Character_Attributes (Standard_Window, Color => Color_Status_ID);
+      Center_Text
+        (Row + 6,
+         "Arrows/WASD - Select   SPACE/ENTER - Confirm   Q - Quit");
+
+      Refresh (Standard_Window);
+   end Draw_Level_Selection;
+
+   procedure Handle_Selection_Key
+     (Key : Key_Code; Current_Selection : in out Integer; Done : out Boolean)
+   is
+   begin
+      Done := False;
+
+      if Key = Terminal_Interface.Curses_Constants.ERR then
+         return;
+      end if;
+
+      if Is_Quit_Key (Key) then
+         Quit_Requested := True;
+         Done := True;
+         return;
+      end if;
+
+      case Key is
+         when Key_Cursor_Up | Key_Cursor_Right | Character'Pos ('w') |
+           Character'Pos ('W') | Character'Pos ('d') |
+           Character'Pos ('D') =>
+            if Current_Selection < Settings.Max_Levels then
+               Current_Selection := Current_Selection + 1;
+            else
+               Current_Selection := 1;
+            end if;
+         when Key_Cursor_Down | Key_Cursor_Left | Character'Pos ('s') |
+           Character'Pos ('S') | Character'Pos ('a') |
+           Character'Pos ('A') =>
+            if Current_Selection > 1 then
+               Current_Selection := Current_Selection - 1;
+            else
+               Current_Selection := Settings.Max_Levels;
+            end if;
+         when Character'Pos (' ') | Character'Pos (ASCII.LF) |
+           Character'Pos (ASCII.CR) =>
+            Current_Level := Current_Selection;
+            Done := True;
+         when others =>
+            null;
+      end case;
+   end Handle_Selection_Key;
+
    procedure Show_Level_Selection is
       L_S               : Line_Count;
       C_S               : Column_Count;
       Row               : Line_Position;
-      Key               : Key_Code;
       Current_Selection : Integer := 1;
    begin
       if Quit_Requested then
@@ -131,60 +291,173 @@ package body Game_UI is
       Set_Timeout_Mode (Standard_Window, Blocking, 0);
 
       loop
-         Erase (Standard_Window);
+         Draw_Level_Selection (Row, Current_Selection);
 
-         Set_Character_Attributes
-           (Standard_Window, Color => Color_Balloon_H_ID);
-         Center_Text (Row, "  S E L E C T   L E V E L  ");
-
-         Set_Character_Attributes (Standard_Window, Color => Color_Player_ID);
-         Center_Text
-           (Row + 2,
-            "Choose starting level (1-" & Pad (Settings.Max_Levels, 2) & ")");
-
-         Set_Character_Attributes (Standard_Window, Color => Color_Dead_ID);
-         Center_Text
-           (Row + 4, ">>>  Level " & Pad (Current_Selection, 2) & "  <<<");
-
-         Set_Character_Attributes (Standard_Window, Color => Color_Status_ID);
-         Center_Text
-           (Row + 6,
-            "Arrows/WASD - Select   SPACE/ENTER - Confirm   Q - Quit");
-
-         Refresh (Standard_Window);
-
-         Key := Get_Keystroke (Standard_Window);
-         if Key /= Terminal_Interface.Curses_Constants.ERR then
-            case Key is
-               when Key_Cursor_Up | Key_Cursor_Right | Character'Pos ('w') |
-                 Character'Pos ('W') | Character'Pos ('d') |
-                 Character'Pos ('D') =>
-                  if Current_Selection < Settings.Max_Levels then
-                     Current_Selection := Current_Selection + 1;
-                  else
-                     Current_Selection := 1;
-                  end if;
-               when Key_Cursor_Down | Key_Cursor_Left | Character'Pos ('s') |
-                 Character'Pos ('S') | Character'Pos ('a') |
-                 Character'Pos ('A') =>
-                  if Current_Selection > 1 then
-                     Current_Selection := Current_Selection - 1;
-                  else
-                     Current_Selection := Settings.Max_Levels;
-                  end if;
-               when Character'Pos (' ') | Character'Pos (ASCII.LF) |
-                 Character'Pos (ASCII.CR) =>
-                  Current_Level := Current_Selection;
-                  exit;
-               when Character'Pos ('q') | Character'Pos ('Q') =>
-                  Quit_Requested := True;
-                  exit;
-               when others =>
-                  null;
-            end case;
-         end if;
+         declare
+            Key  : constant Key_Code := Get_Keystroke (Standard_Window);
+            Done : Boolean;
+         begin
+            Handle_Selection_Key (Key, Current_Selection, Done);
+            exit when Done;
+         end;
       end loop;
    end Show_Level_Selection;
+
+   procedure Draw_Maze
+     (L_Off : Line_Position; C_Off : Column_Position;
+      L_Count : Line_Count; C_Count : Column_Count)
+   is
+   begin
+      for R in 1 .. Maze.Max_Rows loop
+         for C in 1 .. Maze.Max_Cols loop
+            case Grid (R, C) is
+               when Maze.Wall =>
+                  Draw_Cell
+                    (L_Off, C_Off, L_Count, C_Count, R, C,
+                     String'[1 => Settings.Char_Wall], Color_Wall_ID);
+               when Maze.Brick =>
+                  Draw_Cell
+                    (L_Off, C_Off, L_Count, C_Count, R, C,
+                     String'[1 => Settings.Char_Brick], Color_Brick_ID);
+               when Maze.Empty =>
+                  Draw_Cell
+                    (L_Off, C_Off, L_Count, C_Count, R, C,
+                     " ", Color_Empty_ID);
+               when Maze.Item_Life =>
+                  Draw_Cell
+                    (L_Off, C_Off, L_Count, C_Count, R, C,
+                     String'[1 => Settings.Char_Item_Life],
+                     Color_Item_Life_ID);
+               when Maze.Item_Score =>
+                  Draw_Cell
+                    (L_Off, C_Off, L_Count, C_Count, R, C,
+                     String'[1 => Settings.Char_Item_Score],
+                     Color_Item_Score_ID);
+               when Maze.Door =>
+                  Draw_Cell
+                    (L_Off, C_Off, L_Count, C_Count, R, C,
+                     String'[1 => Settings.Char_Door],
+                     Color_Door_ID, Blink => True);
+            end case;
+         end loop;
+      end loop;
+   end Draw_Maze;
+
+   procedure Draw_Explosions
+     (L_Off : Line_Position; C_Off : Column_Position;
+      L_Count : Line_Count; C_Count : Column_Count)
+   is
+   begin
+      for I in Bombs'Range loop
+         if Bombs (I).Active and then Bombs (I).Explosion_Tick > 0 then
+            for Offset of Maze.Explosion_Offsets loop
+               declare
+                  TR : constant Integer := Bombs (I).Row + Offset.DR;
+                  TC : constant Integer := Bombs (I).Col + Offset.DC;
+               begin
+                  if Maze.In_Bounds (TR, TC)
+                    and then Grid (TR, TC) /= Maze.Wall
+                  then
+                     Draw_Cell
+                       (L_Off, C_Off, L_Count, C_Count, TR, TC,
+                        String'[1 => Settings.Char_Explosion],
+                        Color_Bomb_ID, Blink => True, Reverse_Video => True);
+                  end if;
+               end;
+            end loop;
+            Set_Character_Attributes
+              (Standard_Window, Attr => (others => False),
+               Color => Color_Empty_ID);
+         end if;
+      end loop;
+   end Draw_Explosions;
+
+   procedure Draw_Bombs
+     (L_Off : Line_Position; C_Off : Column_Position;
+      L_Count : Line_Count; C_Count : Column_Count)
+   is
+   begin
+      for I in Bombs'Range loop
+         if Bombs (I).Active and then Bombs (I).Explosion_Tick = 0 then
+            Draw_Cell
+              (L_Off, C_Off, L_Count, C_Count,
+               Bombs (I).Row, Bombs (I).Col,
+               String'[1 =>
+                 Character'Val (Character'Pos ('0') + Bombs (I).Timer)],
+               Color_Bomb_ID);
+         end if;
+      end loop;
+   end Draw_Bombs;
+
+   procedure Draw_Balloons
+     (L_Off : Line_Position; C_Off : Column_Position;
+      L_Count : Line_Count; C_Count : Column_Count)
+   is
+   begin
+      for I in Balloons'Range loop
+         if Balloons (I).Active then
+            if Balloons (I).Death_Tick > 0 then
+               Draw_Cell
+                 (L_Off, C_Off, L_Count, C_Count,
+                  Balloons (I).Row, Balloons (I).Col,
+                  String'[1 => Settings.Char_Balloon],
+                  Color_Balloon_D_ID, Blink => True);
+            elsif Global_Balloon_Mode = Friendly then
+               Draw_Cell
+                 (L_Off, C_Off, L_Count, C_Count,
+                  Balloons (I).Row, Balloons (I).Col,
+                  String'[1 => Settings.Char_Balloon],
+                  Color_Balloon_F_ID);
+            else
+               Draw_Cell
+                 (L_Off, C_Off, L_Count, C_Count,
+                  Balloons (I).Row, Balloons (I).Col,
+                  String'[1 => Settings.Char_Balloon],
+                  Color_Balloon_H_ID);
+            end if;
+         end if;
+      end loop;
+   end Draw_Balloons;
+
+   procedure Draw_Player
+     (L_Off : Line_Position; C_Off : Column_Position;
+      L_Count : Line_Count; C_Count : Column_Count)
+   is
+   begin
+      if Player_Dead then
+         if Player_Death_Tick > 0 then
+            Draw_Cell
+              (L_Off, C_Off, L_Count, C_Count,
+               Player_Row, Player_Col,
+               String'[1 => Settings.Char_Dead_Player],
+               Color_Dead_ID, Blink => True);
+         end if;
+      else
+         Draw_Cell
+           (L_Off, C_Off, L_Count, C_Count,
+            Player_Row, Player_Col,
+            String'[1 => Settings.Char_Player],
+            Color_Player_ID);
+      end if;
+   end Draw_Player;
+
+   procedure Draw_Game_Over
+     (L_Off : Line_Position; C_Off : Column_Position;
+      L_Count : Line_Count)
+   is
+   begin
+      if Player_Dead and then Lives = 0 then
+         Draw_Message
+           (L_Off, C_Off, L_Count, Maze.Max_Rows,
+            "  GAME OVER  ", Color_Dead_ID, Blink => True);
+
+         if Player_Death_Tick = 0 then
+            Draw_Message
+              (L_Off, C_Off, L_Count, Maze.Max_Rows + 1,
+               "PRESS SPACE TO RESTART", Color_Status_ID);
+         end if;
+      end if;
+   end Draw_Game_Over;
 
    procedure Draw_Frame is
       L_Count : Line_Count;
@@ -206,253 +479,17 @@ package body Game_UI is
             C_Off := 0;
          end if;
 
-         for R in 1 .. Maze.Max_Rows loop
-            for C_Idx in 1 .. Maze.Max_Cols loop
-               if (Integer (L_Off) + (R - 1) < Integer (L_Count))
-                 and then
-                 (Integer (C_Off) + (C_Idx - 1) < Integer (C_Count))
-               then
-                  Move_Cursor
-                    (Standard_Window, L_Off + Line_Position (R - 1),
-                     C_Off + Column_Position (C_Idx - 1));
-                  case Grid (R, C_Idx) is
-                     when Maze.Wall =>
-                        Set_Character_Attributes
-                          (Standard_Window, Color => Color_Wall_ID);
-                        Add
-                          (Standard_Window,
-                           String'[1 => Settings.Char_Wall]);
-                     when Maze.Brick =>
-                        Set_Character_Attributes
-                          (Standard_Window, Color => Color_Brick_ID);
-                        Add
-                          (Standard_Window,
-                           String'[1 => Settings.Char_Brick]);
-                     when Maze.Empty =>
-                        Set_Character_Attributes
-                          (Standard_Window, Color => Color_Empty_ID);
-                        Add (Standard_Window, " ");
-                     when Maze.Item_Life =>
-                        Set_Character_Attributes
-                          (Standard_Window, Color => Color_Item_Life_ID);
-                        Add
-                          (Standard_Window,
-                           String'[1 => Settings.Char_Item_Life]);
-                     when Maze.Item_Score =>
-                        Set_Character_Attributes
-                          (Standard_Window,
-                           Color => Color_Item_Score_ID);
-                        Add
-                          (Standard_Window,
-                           String'[1 => Settings.Char_Item_Score]);
-                     when Maze.Door =>
-                        Set_Character_Attributes
-                          (Standard_Window,
-                           Attr  => (Blink => True, others => False),
-                           Color => Color_Door_ID);
-                        Add
-                          (Standard_Window,
-                           String'[1 => Settings.Char_Door]);
-                  end case;
-               end if;
-            end loop;
-         end loop;
+         Draw_Maze (L_Off, C_Off, L_Count, C_Count);
+         Draw_Explosions (L_Off, C_Off, L_Count, C_Count);
+         Draw_Bombs (L_Off, C_Off, L_Count, C_Count);
+         Draw_Balloons (L_Off, C_Off, L_Count, C_Count);
+         Draw_Player (L_Off, C_Off, L_Count, C_Count);
+         Draw_Game_Over (L_Off, C_Off, L_Count);
 
-         for I in Bombs'Range loop
-            if Bombs (I).Active then
-               if Bombs (I).Explosion_Tick > 0 then
-                  for DR in Integer range -1 .. 1 loop
-                     for DC in Integer range -1 .. 1 loop
-                        if abs (DR) + abs (DC) <= 1 then
-                           declare
-                              TR : constant Integer :=
-                                Bombs (I).Row + DR;
-                              TC : constant Integer :=
-                                Bombs (I).Col + DC;
-                           begin
-                              if (TR in 1 .. Maze.Max_Rows)
-                                and then (TC in 1 .. Maze.Max_Cols)
-                              then
-                                 if Grid (TR, TC) /= Wall then
-                                    if
-                                      (Integer (L_Off) + (TR - 1) <
-                                       Integer (L_Count))
-                                      and then
-                                      (Integer (C_Off) + (TC - 1) <
-                                       Integer (C_Count))
-                                    then
-                                       Move_Cursor
-                                         (Standard_Window,
-                                          L_Off + Line_Position (TR - 1),
-                                          C_Off +
-                                          Column_Position (TC - 1));
-                                       Set_Character_Attributes
-                                         (Standard_Window,
-                                          Attr  =>
-                                            (Reverse_Video => True,
-                                             Blink         => True,
-                                             others        => False),
-                                          Color => Color_Bomb_ID);
-                                       Add
-                                         (Standard_Window,
-                                          String'
-                                            [1 =>
-                                              Settings.Char_Explosion]);
-                                    end if;
-                                 end if;
-                              end if;
-                           end;
-                        end if;
-                     end loop;
-                  end loop;
-                  Set_Character_Attributes
-                    (Standard_Window, Attr => (others => False),
-                     Color                 => Color_Empty_ID);
-               else
-                  if
-                    (Integer (L_Off) + (Bombs (I).Row - 1) <
-                     Integer (L_Count))
-                    and then
-                    (Integer (C_Off) + (Bombs (I).Col - 1) <
-                     Integer (C_Count))
-                  then
-                     Move_Cursor
-                       (Standard_Window,
-                        L_Off + Line_Position (Bombs (I).Row - 1),
-                        C_Off + Column_Position (Bombs (I).Col - 1));
-                     Set_Character_Attributes
-                       (Standard_Window, Color => Color_Bomb_ID);
-                     declare
-                        C_Num : constant Character :=
-                          Character'Val
-                            (Character'Pos ('0') + Bombs (I).Timer);
-                        S     : constant String    := "" & C_Num;
-                     begin
-                        Add (Standard_Window, S);
-                     end;
-                  end if;
-               end if;
-            end if;
-         end loop;
-
-         for I in Balloons'Range loop
-            if Balloons (I).Active then
-               if
-                 (Integer (L_Off) + (Balloons (I).Row - 1) <
-                  Integer (L_Count))
-                 and then
-                 (Integer (C_Off) + (Balloons (I).Col - 1) <
-                  Integer (C_Count))
-               then
-                  Move_Cursor
-                    (Standard_Window,
-                     L_Off + Line_Position (Balloons (I).Row - 1),
-                     C_Off + Column_Position (Balloons (I).Col - 1));
-                  if Balloons (I).Death_Tick > 0 then
-                     Set_Character_Attributes
-                       (Standard_Window,
-                        Attr  => (Blink => True, others => False),
-                        Color => Color_Balloon_D_ID);
-                  elsif Global_Balloon_Mode = Friendly then
-                     Set_Character_Attributes
-                       (Standard_Window, Color => Color_Balloon_F_ID);
-                  else
-                     Set_Character_Attributes
-                       (Standard_Window, Color => Color_Balloon_H_ID);
-                  end if;
-                  Add
-                    (Standard_Window,
-                     String'[1 => Settings.Char_Balloon]);
-               end if;
-            end if;
-         end loop;
-
-         if (Integer (L_Off) + (Player_Row - 1) < Integer (L_Count))
-           and then
-           (Integer (C_Off) + (Player_Col - 1) < Integer (C_Count))
+         if not (Player_Dead and then Lives = 0
+                 and then Player_Death_Tick = 0)
          then
-            if Player_Dead then
-               if Player_Death_Tick > 0 then
-                  Move_Cursor
-                    (Standard_Window,
-                     L_Off + Line_Position (Player_Row - 1),
-                     C_Off + Column_Position (Player_Col - 1));
-                  Set_Character_Attributes
-                    (Standard_Window,
-                     Attr  => (Blink => True, others => False),
-                     Color => Color_Dead_ID);
-                  Add
-                    (Standard_Window,
-                     String'[1 => Settings.Char_Dead_Player]);
-               end if;
-            else
-               Move_Cursor
-                 (Standard_Window,
-                  L_Off + Line_Position (Player_Row - 1),
-                  C_Off + Column_Position (Player_Col - 1));
-               Set_Character_Attributes
-                 (Standard_Window, Color => Color_Player_ID);
-               Add (Standard_Window, String'[1 => Settings.Char_Player]);
-            end if;
-         end if;
-
-         if Player_Dead and then Lives = 0 then
-            declare
-               M1 : constant String          := "  GAME OVER  ";
-               C1 : constant Column_Position :=
-                 C_Off +
-                 Column_Position ((Maze.Max_Cols - M1'Length) / 2);
-            begin
-               if Integer (L_Off) + Maze.Max_Rows < Integer (L_Count) then
-                  Move_Cursor
-                    (Standard_Window, L_Off + Line_Position (Maze.Max_Rows),
-                     C1);
-                  Set_Character_Attributes
-                    (Standard_Window, Color => Color_Dead_ID,
-                     Attr => (Blink => True, others => False));
-                  Add (Standard_Window, M1);
-               end if;
-            end;
-         end if;
-
-         if Player_Dead and then Lives = 0 and then Player_Death_Tick = 0
-         then
-            declare
-               M2 : constant String          := "PRESS SPACE TO RESTART";
-               C2 : constant Column_Position :=
-                 C_Off +
-                 Column_Position ((Maze.Max_Cols - M2'Length) / 2);
-            begin
-               if Integer (L_Off) + Maze.Max_Rows + 1 < Integer (L_Count) then
-                  Move_Cursor
-                    (Standard_Window,
-                     L_Off + Line_Position (Maze.Max_Rows + 1), C2);
-                  Set_Character_Attributes
-                    (Standard_Window, Color => Color_Status_ID);
-                  Add (Standard_Window, M2);
-               end if;
-            end;
-         else
-            declare
-               Status  : constant String  :=
-                 " LEVEL: " & Pad (Current_Level, 2) & "   SCORE: " &
-                 Pad (Score, 5) & "   LIVES: " & Pad (Lives, 2) & " ";
-               Padding : constant Integer :=
-                 (Integer (C_Count) - Status'Length) / 2;
-               Pad_Str :
-                 constant String
-                   (1 .. (if Padding > 0 then Padding else 0)) :=
-                 [others => ' '];
-            begin
-               if Integer (L_Off) + Maze.Max_Rows + 1 < Integer (L_Count) then
-                  Move_Cursor
-                    (Standard_Window,
-                     L_Off + Line_Position (Maze.Max_Rows + 1), 0);
-                  Set_Character_Attributes
-                    (Standard_Window, Color => Color_Status_ID);
-                  Add (Standard_Window, Pad_Str & Status);
-               end if;
-            end;
+            Draw_Status_Line (L_Off, L_Count, C_Count);
          end if;
       end;
       Refresh (Standard_Window);
@@ -487,26 +524,7 @@ package body Game_UI is
          L_Off := 0;
       end if;
 
-      if Integer (L_Off) + Maze.Max_Rows + 1 < Integer (L_Count) then
-         declare
-            Status  : constant String :=
-              " LEVEL: " & Pad (Current_Level, 2) & "   SCORE: " &
-              Pad (Score, 5) & "   LIVES: " & Pad (Lives, 2) & " ";
-            Padding : constant Integer :=
-              (Integer (C_Count) - Status'Length) / 2;
-            Pad_Str :
-              constant String
-                (1 .. (if Padding > 0 then Padding else 0)) :=
-              [others => ' '];
-         begin
-            Move_Cursor
-              (Standard_Window,
-               L_Off + Line_Position (Maze.Max_Rows + 1), 0);
-            Set_Character_Attributes
-              (Standard_Window, Color => Color_Status_ID);
-            Add (Standard_Window, Pad_Str & Status);
-         end;
-      end if;
+      Draw_Status_Line (L_Off, L_Count, C_Count);
 
       Refresh (Standard_Window);
    end Draw_Victory;

@@ -27,6 +27,66 @@ procedure Main is
       end if;
    end Update_Game_State;
 
+   function Key_To_Direction
+     (Key : Key_Code; Direction : out Game_Logic.Direction) return Boolean
+   is
+   begin
+      Direction := Game_Logic.Up;
+
+      if Key = Key_Cursor_Up
+        or else Key = Character'Pos ('w')
+        or else Key = Character'Pos ('W')
+      then
+         Direction := Game_Logic.Up;
+         return True;
+      elsif Key = Key_Cursor_Down
+        or else Key = Character'Pos ('s')
+        or else Key = Character'Pos ('S')
+      then
+         Direction := Game_Logic.Down;
+         return True;
+      elsif Key = Key_Cursor_Left
+        or else Key = Character'Pos ('a')
+        or else Key = Character'Pos ('A')
+      then
+         Direction := Game_Logic.Left;
+         return True;
+      elsif Key = Key_Cursor_Right
+        or else Key = Character'Pos ('d')
+        or else Key = Character'Pos ('D')
+      then
+         Direction := Game_Logic.Right;
+         return True;
+      else
+         return False;
+      end if;
+   end Key_To_Direction;
+
+   procedure Handle_Player_Input (Key : Key_Code) is
+      Direction : Game_Logic.Direction;
+   begin
+      if Key = Character'Pos (' ') then
+         Game_Logic.Place_Bomb;
+      elsif Key_To_Direction (Key, Direction) then
+         Game_Logic.Move_Player (Direction);
+      end if;
+   end Handle_Player_Input;
+
+   function Wait_For_Victory_Input return Boolean is
+      Key : Key_Code;
+   begin
+      loop
+         Key := Get_Keystroke (Standard_Window);
+         exit when Key = Character'Pos (' ')
+           or else Key = Character'Pos (ASCII.LF)
+           or else Key = Character'Pos (ASCII.CR);
+         if Game_UI.Is_Quit_Key (Key) then
+            return True;
+         end if;
+      end loop;
+      return False;
+   end Wait_For_Victory_Input;
+
 begin
    begin
       Init_Screen;
@@ -65,7 +125,7 @@ begin
       Game_UI.Draw_Splash;
       Set_Timeout_Mode (Standard_Window, Blocking, 0);
       Ch := Get_Keystroke (Standard_Window);
-      if Ch = Character'Pos ('q') or else Ch = Character'Pos ('Q') then
+      if Game_UI.Is_Quit_Key (Ch) then
          exit Main_Loop;
       end if;
 
@@ -87,23 +147,16 @@ begin
          if Victory_Screen then
             Game_UI.Draw_Victory;
             Set_Timeout_Mode (Standard_Window, Blocking, 0);
-            loop
-               Ch := Get_Keystroke (Standard_Window);
-               exit when Ch = Character'Pos (' ')
-                 or else Ch = Character'Pos (ASCII.LF)
-                 or else Ch = Character'Pos (ASCII.CR);
-               if Ch = Character'Pos ('q') or else Ch = Character'Pos ('Q')
-               then
-                  Quit_Requested := True;
-                  exit Game_Loop;
-               end if;
-            end loop;
+            if Wait_For_Victory_Input then
+               Quit_Requested := True;
+               exit Game_Loop;
+            end if;
             Game_Logic.Reset_Game;
             Set_Timeout_Mode (Standard_Window, Non_Blocking, 0);
          end if;
 
          Ch := Get_Keystroke (Standard_Window);
-         if Ch = Character'Pos ('q') or else Ch = Character'Pos ('Q') then
+         if Game_UI.Is_Quit_Key (Ch) then
             exit Game_Loop;
          elsif Ch = Character'Pos ('r') or else Ch = Character'Pos ('R') then
             if Game_Logic.Handle_Restart then
@@ -116,25 +169,7 @@ begin
          elsif (not Player_Dead)
            and then (Ch /= Terminal_Interface.Curses_Constants.ERR)
          then
-            if Ch = Character'Pos (' ') then
-               Game_Logic.Place_Bomb;
-            elsif Ch = Key_Cursor_Up or else Ch = Character'Pos ('w')
-              or else Ch = Character'Pos ('W')
-            then
-               Game_Logic.Move_Player (Game_Logic.Up);
-            elsif Ch = Key_Cursor_Down or else Ch = Character'Pos ('s')
-              or else Ch = Character'Pos ('S')
-            then
-               Game_Logic.Move_Player (Game_Logic.Down);
-            elsif Ch = Key_Cursor_Left or else Ch = Character'Pos ('a')
-              or else Ch = Character'Pos ('A')
-            then
-               Game_Logic.Move_Player (Game_Logic.Left);
-            elsif Ch = Key_Cursor_Right or else Ch = Character'Pos ('d')
-              or else Ch = Character'Pos ('D')
-            then
-               Game_Logic.Move_Player (Game_Logic.Right);
-            end if;
+            Handle_Player_Input (Ch);
          end if;
 
          delay 0.05;

@@ -5,6 +5,31 @@ with Ada.Calendar; use Ada.Calendar;
 
 package body Game_Logic is
 
+   function Player_Can_Enter (R, C : Integer) return Boolean is
+   begin
+      return Maze.In_Bounds (R, C)
+        and then Grid (R, C) /= Maze.Wall
+        and then Grid (R, C) /= Maze.Brick;
+   end Player_Can_Enter;
+
+   function Balloon_Can_Enter (R, C : Integer) return Boolean is
+   begin
+      return Maze.In_Bounds (R, C)
+        and then (Grid (R, C) = Maze.Empty
+                  or else Grid (R, C) = Maze.Item_Life
+                  or else Grid (R, C) = Maze.Item_Score);
+   end Balloon_Can_Enter;
+
+   procedure Advance_To_Next_Level is
+   begin
+      Current_Level := Current_Level + 1;
+      if Current_Level > Settings.Max_Levels then
+         Victory_Screen := True;
+      else
+         Reset_Level (New_Layout => True);
+      end if;
+   end Advance_To_Next_Level;
+
    procedure Spawn_Balloons is
       Placed      : Integer          := 0;
       R, C_Idx    : Integer;
@@ -108,11 +133,7 @@ package body Game_Logic is
          when Right => Target_Col := Player_Col + 1;
       end case;
 
-      if (Target_Row in 1 .. Maze.Max_Rows)
-        and then (Target_Col in 1 .. Maze.Max_Cols)
-        and then Grid (Target_Row, Target_Col) /= Maze.Wall
-        and then Grid (Target_Row, Target_Col) /= Maze.Brick
-      then
+      if Player_Can_Enter (Target_Row, Target_Col) then
          Player_Row := Target_Row;
          Player_Col := Target_Col;
          Handle_Player_Collision;
@@ -156,29 +177,33 @@ package body Game_Logic is
       end loop;
    end Place_Bomb;
 
-   procedure Tick (Second_Elapsed : Boolean := False) is
+   procedure Update_Balloon_Mode is
    begin
-      if Second_Elapsed then
-         Mode_Timer := Mode_Timer + 1;
-         if Mode_Timer >= Settings.Mode_Switch_Sec then
-            Mode_Timer := 0;
-            if Global_Balloon_Mode = Friendly then
-               Global_Balloon_Mode := Hostile;
-            else
-               Global_Balloon_Mode := Friendly;
+      Mode_Timer := Mode_Timer + 1;
+      if Mode_Timer >= Settings.Mode_Switch_Sec then
+         Mode_Timer := 0;
+         if Global_Balloon_Mode = Friendly then
+            Global_Balloon_Mode := Hostile;
+         else
+            Global_Balloon_Mode := Friendly;
+         end if;
+      end if;
+   end Update_Balloon_Mode;
+
+   procedure Update_Bomb_Timers is
+   begin
+      for I in Bombs'Range loop
+         if Bombs (I).Active and then (Bombs (I).Explosion_Tick = 0) then
+            Bombs (I).Timer := Bombs (I).Timer - 1;
+            if Bombs (I).Timer <= 0 then
+               Explode_Bomb (I);
             end if;
          end if;
+      end loop;
+   end Update_Bomb_Timers;
 
-         for I in Bombs'Range loop
-            if Bombs (I).Active and then (Bombs (I).Explosion_Tick = 0) then
-               Bombs (I).Timer := Bombs (I).Timer - 1;
-               if Bombs (I).Timer <= 0 then
-                  Explode_Bomb (I);
-               end if;
-            end if;
-         end loop;
-      end if;
-
+   procedure Update_Explosions is
+   begin
       for I in Bombs'Range loop
          if Bombs (I).Active and then (Bombs (I).Explosion_Tick > 0) then
             Bombs (I).Explosion_Tick := Bombs (I).Explosion_Tick - 1;
@@ -192,7 +217,10 @@ package body Game_Logic is
             end if;
          end if;
       end loop;
+   end Update_Explosions;
 
+   procedure Update_Balloon_Deaths is
+   begin
       for I in Balloons'Range loop
          if Balloons (I).Active then
             if Balloons (I).Death_Tick > 0 then
@@ -206,19 +234,38 @@ package body Game_Logic is
             end if;
          end if;
       end loop;
+   end Update_Balloon_Deaths;
 
+   procedure Update_Player_Death is
+   begin
       if Player_Dead and then (Player_Death_Tick > 0) then
          Player_Death_Tick := Player_Death_Tick - 1;
          if (Player_Death_Tick = 0) and then (Lives > 0) then
             Reset_Level (New_Layout => False);
          end if;
       end if;
+   end Update_Player_Death;
 
+   procedure Update_Balloon_Movement is
+   begin
       Balloon_Tick := Balloon_Tick + 1;
       if Balloon_Tick >= Settings.Balloon_Move_Tick_Rate then
          Balloon_Tick := 0;
          Move_Balloons;
       end if;
+   end Update_Balloon_Movement;
+
+   procedure Tick (Second_Elapsed : Boolean := False) is
+   begin
+      if Second_Elapsed then
+         Update_Balloon_Mode;
+         Update_Bomb_Timers;
+      end if;
+
+      Update_Explosions;
+      Update_Balloon_Deaths;
+      Update_Player_Death;
+      Update_Balloon_Movement;
    end Tick;
 
    function Handle_Restart return Boolean is
@@ -240,47 +287,85 @@ package body Game_Logic is
       return Player_Dead and then (Player_Death_Tick = 0) and then (Lives = 0);
    end Is_Game_Over;
 
+   function Choose_Item return Maze.Cell_Type is
+      Item_Roll : constant Integer :=
+        (abs (Rand_Int.Random (Gen)) mod 100) + 1;
+   begin
+      if Item_Roll <= Settings.Item_Life_Prob then
+         return Maze.Item_Life;
+      elsif Item_Roll <=
+        Settings.Item_Life_Prob + Settings.Item_Score_Prob
+      then
+         return Maze.Item_Score;
+      else
+         return Maze.Door;
+      end if;
+   end Choose_Item;
+
+   procedure Destroy_Brick (R, C : Integer) is
+      Roll : constant Integer :=
+        (abs (Rand_Int.Random (Gen)) mod 100) + 1;
+   begin
+      Score := Score + Score_Brick;
+      if Roll <= Settings.Item_Appear_Prob then
+         Grid (R, C) := Choose_Item;
+      else
+         Grid (R, C) := Maze.Empty;
+      end if;
+   end Destroy_Brick;
+
+   procedure Apply_Explosion_Terrain (TR, TC : Integer) is
+   begin
+      if not Maze.In_Bounds (TR, TC) then
+         return;
+      end if;
+
+      if Grid (TR, TC) = Maze.Brick then
+         Destroy_Brick (TR, TC);
+      elsif Grid (TR, TC) = Maze.Item_Life
+        or else Grid (TR, TC) = Maze.Item_Score
+      then
+         Grid (TR, TC) := Maze.Empty;
+      end if;
+   end Apply_Explosion_Terrain;
+
+   procedure Apply_Explosion_Damage (TR, TC : Integer) is
+   begin
+      if not Maze.In_Bounds (TR, TC) then
+         return;
+      end if;
+      if Grid (TR, TC) = Wall then
+         return;
+      end if;
+
+      if (Player_Row = TR) and then (Player_Col = TC)
+        and then (not Player_Dead)
+      then
+         Lose_Life;
+      end if;
+
+      for J in Balloons'Range loop
+         if Balloons (J).Active
+           and then (Balloons (J).Death_Tick = 0)
+           and then (Balloons (J).Row = TR)
+           and then (Balloons (J).Col = TC)
+         then
+            Balloons (J).Death_Tick := Settings.Balloon_Death_Ticks;
+            if Global_Balloon_Mode = Friendly then
+               Score := Score + Score_Balloon_F;
+            else
+               Score := Score + Score_Balloon_H;
+            end if;
+         end if;
+      end loop;
+   end Apply_Explosion_Damage;
+
    procedure Check_Explosion_Damage (B_Idx : Integer) is
       BR : constant Integer := Bombs (B_Idx).Row;
       BC : constant Integer := Bombs (B_Idx).Col;
    begin
-      for DR in Integer range -1 .. 1 loop
-         for DC in Integer range -1 .. 1 loop
-            if abs (DR) + abs (DC) <= 1 then
-               declare
-                  TR : constant Integer := BR + DR;
-                  TC : constant Integer := BC + DC;
-               begin
-                  if (TR in 1 .. Maze.Max_Rows)
-                    and then (TC in 1 .. Maze.Max_Cols)
-                  then
-                     if Grid (TR, TC) /= Wall then
-                        if (Player_Row = TR) and then (Player_Col = TC)
-                          and then (not Player_Dead)
-                        then
-                           Lose_Life;
-                        end if;
-
-                        for J in Balloons'Range loop
-                           if Balloons (J).Active
-                             and then (Balloons (J).Death_Tick = 0)
-                             and then (Balloons (J).Row = TR)
-                             and then (Balloons (J).Col = TC)
-                           then
-                              Balloons (J).Death_Tick :=
-                                Settings.Balloon_Death_Ticks;
-                              if Global_Balloon_Mode = Friendly then
-                                 Score := Score + Score_Balloon_F;
-                              else
-                                 Score := Score + Score_Balloon_H;
-                              end if;
-                           end if;
-                        end loop;
-                     end if;
-                  end if;
-               end;
-            end if;
-         end loop;
+      for Offset of Maze.Explosion_Offsets loop
+         Apply_Explosion_Damage (BR + Offset.DR, BC + Offset.DC);
       end loop;
    end Check_Explosion_Damage;
 
@@ -289,53 +374,10 @@ package body Game_Logic is
       BC : constant Integer := Bombs (B_Idx).Col;
    begin
       Bombs (B_Idx).Explosion_Tick := Explosion_Duration_Ticks;
-      for DR in Integer range -1 .. 1 loop
-         for DC in Integer range -1 .. 1 loop
-            if abs (DR) + abs (DC) <= 1 then
-               declare
-                  TR : constant Integer := BR + DR;
-                  TC : constant Integer := BC + DC;
-               begin
-                  if (TR in 1 .. Maze.Max_Rows)
-                    and then (TC in 1 .. Maze.Max_Cols)
-                  then
-                     if Grid (TR, TC) = Brick then
-                        Score := Score + Score_Brick;
-                        declare
-                           Roll : constant Integer :=
-                             (abs (Rand_Int.Random (Gen)) mod 100) + 1;
-                        begin
-                           if Roll <= Settings.Item_Appear_Prob then
-                              declare
-                                 Item_Roll : constant Integer :=
-                                   (abs (Rand_Int.Random (Gen)) mod 100) + 1;
-                              begin
-                                 if Item_Roll <= Settings.Item_Life_Prob then
-                                    Grid (TR, TC) := Item_Life;
-                                 elsif Item_Roll <=
-                                   Settings.Item_Life_Prob +
-                                     Settings.Item_Score_Prob
-                                 then
-                                    Grid (TR, TC) := Item_Score;
-                                 else
-                                    Grid (TR, TC) := Door;
-                                 end if;
-                              end;
-                           else
-                              Grid (TR, TC) := Empty;
-                           end if;
-                        end;
-                     elsif Grid (TR, TC) = Item_Life
-                       or else Grid (TR, TC) = Item_Score
-                     then
-                        Grid (TR, TC) := Empty;
-                     end if;
-                  end if;
-               end;
-            end if;
-         end loop;
-       end loop;
-    end Explode_Bomb;
+      for Offset of Maze.Explosion_Offsets loop
+         Apply_Explosion_Terrain (BR + Offset.DR, BC + Offset.DC);
+      end loop;
+   end Explode_Bomb;
 
    procedure Move_Balloons is
       function Try_Move_Towards (B : in out Balloon_Rec) return Boolean is
@@ -352,12 +394,7 @@ package body Game_Logic is
             DR := 1;
          end if;
 
-         if DR /= 0
-           and then
-           (Grid (B.Row + DR, B.Col) = Maze.Empty or
-            Grid (B.Row + DR, B.Col) = Maze.Item_Life or
-            Grid (B.Row + DR, B.Col) = Maze.Item_Score)
-         then
+         if DR /= 0 and then Balloon_Can_Enter (B.Row + DR, B.Col) then
             B.Row := B.Row + DR;
             return True;
          end if;
@@ -368,12 +405,7 @@ package body Game_Logic is
             DC := 1;
          end if;
 
-         if DC /= 0
-           and then
-           (Grid (B.Row, B.Col + DC) = Maze.Empty or
-            Grid (B.Row, B.Col + DC) = Maze.Item_Life or
-            Grid (B.Row, B.Col + DC) = Maze.Item_Score)
-         then
+         if DC /= 0 and then Balloon_Can_Enter (B.Row, B.Col + DC) then
             B.Col := B.Col + DC;
             return True;
          end if;
@@ -391,11 +423,7 @@ package body Game_Logic is
                 NR : constant Integer := B.Row + B.Dir_R;
                 NC : constant Integer := B.Col + B.Dir_C;
              begin
-                if NR in 1 .. Maze.Max_Rows and then NC in 1 .. Maze.Max_Cols
-                  and then (Grid (NR, NC) = Maze.Empty or
-                            Grid (NR, NC) = Maze.Item_Life or
-                            Grid (NR, NC) = Maze.Item_Score)
-                then
+                if Balloon_Can_Enter (NR, NC) then
                    if Rand_Int.Random (Gen) < 70 then
                       B.Row := NR;
                       B.Col := NC;
@@ -421,11 +449,7 @@ package body Game_Logic is
                   TC := TC + 1;
                end if;
 
-                if TR in 1 .. Maze.Max_Rows and then TC in 1 .. Maze.Max_Cols
-                  and then (Grid (TR, TC) = Maze.Empty or
-                            Grid (TR, TC) = Maze.Item_Life or
-                            Grid (TR, TC) = Maze.Item_Score)
-                then
+                if Balloon_Can_Enter (TR, TC) then
                   B.Dir_R := TR - B.Row;
                   B.Dir_C := TC - B.Col;
                   B.Row   := TR;
@@ -488,12 +512,7 @@ package body Game_Logic is
       end loop;
 
       if not Any_Active then
-         Current_Level := Current_Level + 1;
-         if Current_Level > Settings.Max_Levels then
-            Victory_Screen := True;
-         else
-            Reset_Level (New_Layout => True);
-         end if;
+         Advance_To_Next_Level;
       end if;
    end Check_Level_Cleared;
 
@@ -511,12 +530,7 @@ package body Game_Logic is
             Score := Score + Settings.Score_Bonus_Points;
             Grid (Player_Row, Player_Col) := Maze.Empty;
           when Maze.Door =>
-             Current_Level := Current_Level + 1;
-             if Current_Level > Settings.Max_Levels then
-                Victory_Screen := True;
-             else
-                Reset_Level (New_Layout => True);
-             end if;
+             Advance_To_Next_Level;
          when others =>
             null;
       end case;
