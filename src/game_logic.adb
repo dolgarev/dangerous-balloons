@@ -41,7 +41,7 @@ package body Game_Logic is
       Player_Death_Tick := 0;
 
       if New_Layout then
-         Maze.Generate (Grid);
+         Maze.Generate (Grid, Rand_Int.Random (Gen));
          Spawn_Balloons;
          Level_Backup   := Grid;
          Balloon_Backup := Balloons;
@@ -62,6 +62,30 @@ package body Game_Logic is
       Next_Tick           := Clock + 0.1;
    end Reset_Level;
 
+   procedure Reset_Game_State (Keep_Level : Boolean) is
+   begin
+      Score          := 0;
+      Lives          := Settings.Initial_Lives;
+      if not Keep_Level then
+         Current_Level := Settings.Initial_Level;
+      end if;
+      Victory_Screen := False;
+      Quit_Requested := False;
+      Reset_Level (New_Layout => True);
+   end Reset_Game_State;
+
+   procedure Reset_Game (Seed : Integer; Keep_Level : Boolean := False) is
+   begin
+      Rand_Int.Reset (Gen, Seed);
+      Reset_Game_State (Keep_Level);
+   end Reset_Game;
+
+   procedure Reset_Game (Keep_Level : Boolean := False) is
+   begin
+      Rand_Int.Reset (Gen);
+      Reset_Game_State (Keep_Level);
+   end Reset_Game;
+
    procedure Lose_Life is
    begin
       if not Player_Dead then
@@ -72,6 +96,149 @@ package body Game_Logic is
          end if;
       end if;
    end Lose_Life;
+
+   procedure Move_Player (Dir : Direction) is
+      Target_Row : Integer := Player_Row;
+      Target_Col : Integer := Player_Col;
+   begin
+      case Dir is
+         when Up => Target_Row := Player_Row - 1;
+         when Down => Target_Row := Player_Row + 1;
+         when Left => Target_Col := Player_Col - 1;
+         when Right => Target_Col := Player_Col + 1;
+      end case;
+
+      if (Target_Row in 1 .. Maze.Max_Rows)
+        and then (Target_Col in 1 .. Maze.Max_Cols)
+        and then Grid (Target_Row, Target_Col) /= Maze.Wall
+        and then Grid (Target_Row, Target_Col) /= Maze.Brick
+      then
+         Player_Row := Target_Row;
+         Player_Col := Target_Col;
+         Handle_Player_Collision;
+         for I in Balloons'Range loop
+            if Balloons (I).Active
+              and then (Balloons (I).Death_Tick = 0)
+              and then (Balloons (I).Row = Player_Row)
+              and then (Balloons (I).Col = Player_Col)
+            then
+               Lose_Life;
+            end if;
+         end loop;
+      end if;
+   end Move_Player;
+
+   procedure Place_Bomb is
+   begin
+      for I in Bombs'Range loop
+         if not Bombs (I).Active then
+            declare
+               Exists : Boolean := False;
+            begin
+               for J in Bombs'Range loop
+                  if Bombs (J).Active
+                    and then (Bombs (J).Row = Player_Row)
+                    and then (Bombs (J).Col = Player_Col)
+                  then
+                     Exists := True;
+                  end if;
+               end loop;
+               if not Exists then
+                  Bombs (I).Active         := True;
+                  Bombs (I).Row            := Player_Row;
+                  Bombs (I).Col            := Player_Col;
+                  Bombs (I).Timer          := Settings.Bomb_Timer_Sec;
+                  Bombs (I).Explosion_Tick := 0;
+               end if;
+            end;
+            exit;
+         end if;
+      end loop;
+   end Place_Bomb;
+
+   procedure Tick (Second_Elapsed : Boolean := False) is
+   begin
+      if Second_Elapsed then
+         Mode_Timer := Mode_Timer + 1;
+         if Mode_Timer >= Settings.Mode_Switch_Sec then
+            Mode_Timer := 0;
+            if Global_Balloon_Mode = Friendly then
+               Global_Balloon_Mode := Hostile;
+            else
+               Global_Balloon_Mode := Friendly;
+            end if;
+         end if;
+
+         for I in Bombs'Range loop
+            if Bombs (I).Active and then (Bombs (I).Explosion_Tick = 0) then
+               Bombs (I).Timer := Bombs (I).Timer - 1;
+               if Bombs (I).Timer <= 0 then
+                  Explode_Bomb (I);
+               end if;
+            end if;
+         end loop;
+      end if;
+
+      for I in Bombs'Range loop
+         if Bombs (I).Active and then (Bombs (I).Explosion_Tick > 0) then
+            Bombs (I).Explosion_Tick := Bombs (I).Explosion_Tick - 1;
+            if Bombs (I).Explosion_Tick <= 0 then
+               Bombs (I).Active := False;
+               if not Player_Dead then
+                  Check_Level_Cleared;
+               end if;
+            else
+               Check_Explosion_Damage (I);
+            end if;
+         end if;
+      end loop;
+
+      for I in Balloons'Range loop
+         if Balloons (I).Active then
+            if Balloons (I).Death_Tick > 0 then
+               Balloons (I).Death_Tick := Balloons (I).Death_Tick - 1;
+               if Balloons (I).Death_Tick <= 0 then
+                  Balloons (I).Active := False;
+                  if not Player_Dead then
+                     Check_Level_Cleared;
+                  end if;
+               end if;
+            end if;
+         end if;
+      end loop;
+
+      if Player_Dead and then (Player_Death_Tick > 0) then
+         Player_Death_Tick := Player_Death_Tick - 1;
+         if (Player_Death_Tick = 0) and then (Lives > 0) then
+            Reset_Level (New_Layout => False);
+         end if;
+      end if;
+
+      Balloon_Tick := Balloon_Tick + 1;
+      if Balloon_Tick >= Settings.Balloon_Move_Tick_Rate then
+         Balloon_Tick := 0;
+         Move_Balloons;
+      end if;
+   end Tick;
+
+   function Handle_Restart return Boolean is
+   begin
+      if Player_Dead and then (Player_Death_Tick = 0) then
+         if Lives = 0 then
+            return True;
+         else
+            Reset_Level (New_Layout => False);
+         end if;
+      elsif not Player_Dead then
+         Reset_Level (New_Layout => False);
+      end if;
+      return False;
+   end Handle_Restart;
+
+   function Is_Game_Over return Boolean is
+   begin
+      return Player_Dead and then (Player_Death_Tick = 0) and then (Lives = 0);
+   end Is_Game_Over;
 
    procedure Check_Explosion_Damage (B_Idx : Integer) is
       BR : constant Integer := Bombs (B_Idx).Row;

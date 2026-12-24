@@ -2,11 +2,10 @@ with Ada.Numerics.Discrete_Random;
 
 package body Maze is
 
-   procedure Generate (Grid : out Grid_Type) is
-      subtype Prob_Range is Integer range 1 .. 100;
-      package Random_Prob is new Ada.Numerics.Discrete_Random (Prob_Range);
-      Gen : Random_Prob.Generator;
-      
+   subtype Prob_Range is Integer range 1 .. 100;
+   package Random_Prob is new Ada.Numerics.Discrete_Random (Prob_Range);
+
+   procedure Build (Grid : out Grid_Type; Gen : in out Random_Prob.Generator) is
       procedure Carve (R, C : Integer) is
          D : array (1 .. 4) of Integer := [1, 2, 3, 4];
       begin
@@ -20,7 +19,7 @@ package body Maze is
                D(Swap_Idx) := Tmp;
             end;
          end loop;
-         
+
          for I in 1 .. 4 loop
             declare
                DR : Integer := 0;
@@ -30,7 +29,7 @@ package body Maze is
                elsif D(I) = 2 then DR := 2;
                elsif D(I) = 3 then DC := -2;
                else DC := 2; end if;
-               
+
                declare
                   NR : constant Integer := R + DR;
                   NC : constant Integer := C + DC;
@@ -46,10 +45,8 @@ package body Maze is
             end;
          end loop;
       end Carve;
-      
+
    begin
-      Random_Prob.Reset (Gen);
-      
       -- 1. Initialize Border and Inner Grid
       for R in 1 .. Max_Rows loop
          for C in 1 .. Max_Cols loop
@@ -62,11 +59,11 @@ package body Maze is
             end if;
          end loop;
       end loop;
-      
+
       -- 2. Carve Perfect Maze
       Grid (2, 2) := Empty;
       Carve (2, 2);
-      
+
       -- 3. Randomize Remaining Bricks based on probability to create loops
       for R in 2 .. Max_Rows - 1 loop
          for C in 2 .. Max_Cols - 1 loop
@@ -77,12 +74,25 @@ package body Maze is
             end if;
          end loop;
       end loop;
-      
+
       -- 4. Ensure top left corner is clear for the player
       Grid (2, 2) := Empty;
       Grid (2, 3) := Empty;
       Grid (3, 2) := Empty;
+   end Build;
 
+   procedure Generate (Grid : out Grid_Type) is
+      Gen : Random_Prob.Generator;
+   begin
+      Random_Prob.Reset (Gen);
+      Build (Grid, Gen);
+   end Generate;
+
+   procedure Generate (Grid : out Grid_Type; Seed : Integer) is
+      Gen : Random_Prob.Generator;
+   begin
+      Random_Prob.Reset (Gen, Seed);
+      Build (Grid, Gen);
    end Generate;
 
 end Maze;

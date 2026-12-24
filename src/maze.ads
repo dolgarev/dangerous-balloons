@@ -10,5 +10,6 @@ package Maze is
    type Grid_Type is array (1 .. Max_Rows, 1 .. Max_Cols) of Cell_Type;
    
    procedure Generate (Grid : out Grid_Type);
+   procedure Generate (Grid : out Grid_Type; Seed : Integer);
 
 end Maze;
