@@ -4,13 +4,16 @@ project Tests is
    for Exec_Dir use "../bin";
    for Main use
      ("test_level_transition.adb", "test_balloon_spawn.adb",
-      "test_maze_random.adb");
+      "test_maze_random.adb", "test_maze_rules.adb",
+      "test_game_rules.adb");
    for Languages use ("Ada");
 
    package Builder is
       for Executable ("test_level_transition.adb") use "test_level_transition";
       for Executable ("test_balloon_spawn.adb") use "test_balloon_spawn";
       for Executable ("test_maze_random.adb") use "test_maze_random";
+      for Executable ("test_maze_rules.adb") use "test_maze_rules";
+      for Executable ("test_game_rules.adb") use "test_game_rules";
    end Builder;
 
    package Compiler is
