@@ -89,7 +89,7 @@ make build
 ./bin/dangerous-balloons
 ```
 
-`make clean` removes the build artifacts.
+`make test` runs the regression tests in the same container. `make clean` removes the build artifacts.
 
 ## Project Structure
 

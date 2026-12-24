@@ -30,6 +30,27 @@ package body Game_Logic is
       end if;
    end Advance_To_Next_Level;
 
+   procedure Request_Level_Change (Change : Pending_Level_Change_Kind) is
+   begin
+      if Pending_Level_Change = No_Pending_Change then
+         Pending_Level_Change := Change;
+      end if;
+   end Request_Level_Change;
+
+   procedure Apply_Pending_Level_Change is
+      Change : constant Pending_Level_Change_Kind := Pending_Level_Change;
+   begin
+      Pending_Level_Change := No_Pending_Change;
+      case Change is
+         when No_Pending_Change =>
+            null;
+         when Advance_Level =>
+            Advance_To_Next_Level;
+         when Retry_Level =>
+            Reset_Level (New_Layout => False);
+      end case;
+   end Apply_Pending_Level_Change;
+
    procedure Spawn_Balloons is
       Placed      : Integer          := 0;
       R, C_Idx    : Integer;
@@ -62,6 +83,7 @@ package body Game_Logic is
 
    procedure Reset_Level (New_Layout : Boolean := True) is
    begin
+      Pending_Level_Change := No_Pending_Change;
       Player_Dead       := False;
       Player_Death_Tick := 0;
 
@@ -146,6 +168,7 @@ package body Game_Logic is
                Lose_Life;
             end if;
          end loop;
+         Apply_Pending_Level_Change;
       end if;
    end Move_Player;
 
@@ -241,7 +264,7 @@ package body Game_Logic is
       if Player_Dead and then (Player_Death_Tick > 0) then
          Player_Death_Tick := Player_Death_Tick - 1;
          if (Player_Death_Tick = 0) and then (Lives > 0) then
-            Reset_Level (New_Layout => False);
+            Request_Level_Change (Retry_Level);
          end if;
       end if;
    end Update_Player_Death;
@@ -266,6 +289,7 @@ package body Game_Logic is
       Update_Balloon_Deaths;
       Update_Player_Death;
       Update_Balloon_Movement;
+      Apply_Pending_Level_Change;
    end Tick;
 
    function Handle_Restart return Boolean is
@@ -512,7 +536,7 @@ package body Game_Logic is
       end loop;
 
       if not Any_Active then
-         Advance_To_Next_Level;
+         Request_Level_Change (Advance_Level);
       end if;
    end Check_Level_Cleared;
 
@@ -530,7 +554,7 @@ package body Game_Logic is
             Score := Score + Settings.Score_Bonus_Points;
             Grid (Player_Row, Player_Col) := Maze.Empty;
           when Maze.Door =>
-             Advance_To_Next_Level;
+             Request_Level_Change (Advance_Level);
          when others =>
             null;
       end case;

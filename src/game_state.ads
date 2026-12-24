@@ -53,4 +53,8 @@ package Game_State is
    Quit_Requested : Boolean := False;
    Victory_Screen : Boolean := False;
 
+   type Pending_Level_Change_Kind is
+     (No_Pending_Change, Advance_Level, Retry_Level);
+   Pending_Level_Change : Pending_Level_Change_Kind := No_Pending_Change;
+
 end Game_State;

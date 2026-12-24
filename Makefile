@@ -3,7 +3,7 @@ DOCKER ?= docker
 HOST_UID := $(shell id -u)
 HOST_GID := $(shell id -g)
 
-.PHONY: build image clean
+.PHONY: build image test clean
 
 build: image
 	mkdir -p obj bin
@@ -17,6 +17,16 @@ build: image
 
 image:
 	$(DOCKER) build -t $(IMAGE) .
+
+test: image
+	mkdir -p obj bin
+	$(DOCKER) run --rm \
+		--user $(HOST_UID):$(HOST_GID) \
+		-e HOME=/tmp \
+		-v "$(CURDIR)":/src \
+		-w /src \
+		$(IMAGE) \
+		bash -c 'gprbuild -P tests/tests.gpr && ./bin/test_level_transition'
 
 clean:
 	rm -rf obj bin
