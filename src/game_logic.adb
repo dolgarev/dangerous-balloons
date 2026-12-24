@@ -1,47 +1,117 @@
-with Settings;  use Settings;
-with Maze;      use Maze;
-with Game_State; use Game_State;
-with Ada.Calendar; use Ada.Calendar;
+with Settings;    use Settings;
+with Maze;        use Maze;
+with Game_State;  use Game_State;
+with Random_Utils;
 
 package body Game_Logic is
 
+   function Player_Can_Enter (R, C : Integer) return Boolean is
+   begin
+      return Maze.In_Bounds (R, C)
+        and then Grid (R, C) /= Maze.Wall
+        and then Grid (R, C) /= Maze.Brick;
+   end Player_Can_Enter;
+
+   function Balloon_Can_Enter (R, C : Integer) return Boolean is
+   begin
+      return Maze.In_Bounds (R, C)
+        and then (Grid (R, C) = Maze.Empty
+                  or else Grid (R, C) = Maze.Item_Life
+                  or else Grid (R, C) = Maze.Item_Score);
+   end Balloon_Can_Enter;
+
+   procedure Advance_To_Next_Level is
+   begin
+      Current_Level := Current_Level + 1;
+      if Current_Level > Settings.Max_Levels then
+         Victory_Screen := True;
+      else
+         Reset_Level (New_Layout => True);
+      end if;
+   end Advance_To_Next_Level;
+
+   procedure Request_Level_Change (Change : Pending_Level_Change_Kind) is
+   begin
+      if Pending_Level_Change = No_Pending_Change then
+         Pending_Level_Change := Change;
+      end if;
+   end Request_Level_Change;
+
+   procedure Apply_Pending_Level_Change is
+      Change : constant Pending_Level_Change_Kind := Pending_Level_Change;
+   begin
+      Pending_Level_Change := No_Pending_Change;
+      case Change is
+         when No_Pending_Change =>
+            null;
+         when Advance_Level =>
+            Advance_To_Next_Level;
+         when Retry_Level =>
+            Reset_Level (New_Layout => False);
+      end case;
+   end Apply_Pending_Level_Change;
+
    procedure Spawn_Balloons is
-      Placed      : Integer          := 0;
-      R, C_Idx    : Integer;
-      Max_Spawn   : constant Integer :=
+      type Cell_Position is record
+         Row : Integer;
+         Col : Integer;
+      end record;
+      type Cell_Position_Array is
+        array (1 .. Maze.Max_Rows * Maze.Max_Cols) of Cell_Position;
+
+      Candidates      : Cell_Position_Array;
+      Candidate_Count : Natural := 0;
+      Spawn_Count     : Integer;
+      Max_Spawn       : constant Integer :=
         (Settings.Initial_Balloons - 1) + Current_Level;
-      Max_Attempts : constant Integer := Maze.Max_Rows * Maze.Max_Cols;
-      Attempts     : Integer          := 0;
+      Pick            : Positive;
+      Chosen          : Cell_Position;
    begin
       for I in Balloons'Range loop
-         Balloons (I).Active     := False;
-         Balloons (I).Death_Tick := 0;
+         Balloons (I) :=
+           (Active => False, Row => 0, Col => 0,
+            Dir_R => 0, Dir_C => 0, Death_Tick => 0);
       end loop;
 
-      while (Placed < Max_Spawn) and then (Placed < Balloons'Last)
-        and then (Attempts < Max_Attempts)
-      loop
-         Attempts := Attempts + 1;
-         R     := (abs (Rand_Int.Random (Gen)) mod Maze.Max_Rows) + 1;
-         C_Idx := (abs (Rand_Int.Random (Gen)) mod Maze.Max_Cols) + 1;
-         if Grid (R, C_Idx) = Maze.Empty and then ((R > 4) or (C_Idx > 4)) then
-            Placed                   := Placed + 1;
-            Balloons (Placed).Active := True;
-            Balloons (Placed).Row    := R;
-            Balloons (Placed).Col    := C_Idx;
-            Balloons (Placed).Dir_R  := 0;
-            Balloons (Placed).Dir_C  := 0;
-         end if;
+      for R in 1 .. Maze.Max_Rows loop
+         for C in 1 .. Maze.Max_Cols loop
+            if Grid (R, C) = Maze.Empty and then ((R > 4) or (C > 4)) then
+               Candidate_Count := Candidate_Count + 1;
+               Candidates (Candidate_Count) := (Row => R, Col => C);
+            end if;
+         end loop;
+      end loop;
+
+      Spawn_Count := Max_Spawn;
+      if Spawn_Count > Balloons'Length then
+         Spawn_Count := Balloons'Length;
+      end if;
+      if Spawn_Count > Candidate_Count then
+         Spawn_Count := Candidate_Count;
+      end if;
+
+      for I in 1 .. Spawn_Count loop
+         Pick := Random_Utils.Random_Below
+                   (Gen, Candidate_Count - I + 1) + 1;
+         Chosen := Candidates (Pick);
+         Candidates (Pick) := Candidates (Candidate_Count - I + 1);
+         Balloons (I).Active     := True;
+         Balloons (I).Row        := Chosen.Row;
+         Balloons (I).Col        := Chosen.Col;
+         Balloons (I).Dir_R      := 0;
+         Balloons (I).Dir_C      := 0;
+         Balloons (I).Death_Tick := 0;
       end loop;
    end Spawn_Balloons;
 
    procedure Reset_Level (New_Layout : Boolean := True) is
    begin
+      Pending_Level_Change := No_Pending_Change;
       Player_Dead       := False;
       Player_Death_Tick := 0;
 
       if New_Layout then
-         Maze.Generate (Grid);
+         Maze.Generate (Grid, Random_Utils.Random_Seed (Gen));
          Spawn_Balloons;
          Level_Backup   := Grid;
          Balloon_Backup := Balloons;
@@ -59,8 +129,30 @@ package body Game_Logic is
       Global_Balloon_Mode := Friendly;
       Mode_Timer          := 0;
       Balloon_Tick        := 0;
-      Next_Tick           := Clock + 0.1;
    end Reset_Level;
+
+   procedure Reset_Game_State (Keep_Level : Boolean) is
+   begin
+      Score          := 0;
+      Lives          := Settings.Initial_Lives;
+      if not Keep_Level then
+         Current_Level := Settings.Initial_Level;
+      end if;
+      Victory_Screen := False;
+      Reset_Level (New_Layout => True);
+   end Reset_Game_State;
+
+   procedure Reset_Game (Seed : Integer; Keep_Level : Boolean := False) is
+   begin
+      Random_Utils.Reset (Gen, Seed);
+      Reset_Game_State (Keep_Level);
+   end Reset_Game;
+
+   procedure Reset_Game (Keep_Level : Boolean := False) is
+   begin
+      Random_Utils.Reset (Gen);
+      Reset_Game_State (Keep_Level);
+   end Reset_Game;
 
    procedure Lose_Life is
    begin
@@ -73,47 +165,252 @@ package body Game_Logic is
       end if;
    end Lose_Life;
 
+   procedure Move_Player (Dir : Direction) is
+      Target_Row : Integer := Player_Row;
+      Target_Col : Integer := Player_Col;
+   begin
+      case Dir is
+         when Up => Target_Row := Player_Row - 1;
+         when Down => Target_Row := Player_Row + 1;
+         when Left => Target_Col := Player_Col - 1;
+         when Right => Target_Col := Player_Col + 1;
+      end case;
+
+      if Player_Can_Enter (Target_Row, Target_Col) then
+         Player_Row := Target_Row;
+         Player_Col := Target_Col;
+         Handle_Player_Collision;
+         for I in Balloons'Range loop
+            if Balloons (I).Active
+              and then (Balloons (I).Death_Tick = 0)
+              and then (Balloons (I).Row = Player_Row)
+              and then (Balloons (I).Col = Player_Col)
+            then
+               Lose_Life;
+            end if;
+         end loop;
+         Apply_Pending_Level_Change;
+      end if;
+   end Move_Player;
+
+   procedure Place_Bomb is
+   begin
+      for I in Bombs'Range loop
+         if not Bombs (I).Active then
+            declare
+               Exists : Boolean := False;
+            begin
+               for J in Bombs'Range loop
+                  if Bombs (J).Active
+                    and then (Bombs (J).Row = Player_Row)
+                    and then (Bombs (J).Col = Player_Col)
+                  then
+                     Exists := True;
+                  end if;
+               end loop;
+               if not Exists then
+                  Bombs (I).Active         := True;
+                  Bombs (I).Row            := Player_Row;
+                  Bombs (I).Col            := Player_Col;
+                  Bombs (I).Timer          := Settings.Bomb_Timer_Sec;
+                  Bombs (I).Explosion_Tick := 0;
+               end if;
+            end;
+            exit;
+         end if;
+      end loop;
+   end Place_Bomb;
+
+   procedure Update_Balloon_Mode is
+   begin
+      Mode_Timer := Mode_Timer + 1;
+      if Mode_Timer >= Settings.Mode_Switch_Sec then
+         Mode_Timer := 0;
+         if Global_Balloon_Mode = Friendly then
+            Global_Balloon_Mode := Hostile;
+         else
+            Global_Balloon_Mode := Friendly;
+         end if;
+      end if;
+   end Update_Balloon_Mode;
+
+   procedure Update_Bomb_Timers is
+   begin
+      for I in Bombs'Range loop
+         if Bombs (I).Active and then (Bombs (I).Explosion_Tick = 0) then
+            Bombs (I).Timer := Bombs (I).Timer - 1;
+            if Bombs (I).Timer <= 0 then
+               Explode_Bomb (I);
+            end if;
+         end if;
+      end loop;
+   end Update_Bomb_Timers;
+
+   procedure Update_Explosions is
+   begin
+      for I in Bombs'Range loop
+         if Bombs (I).Active and then (Bombs (I).Explosion_Tick > 0) then
+            Bombs (I).Explosion_Tick := Bombs (I).Explosion_Tick - 1;
+            if Bombs (I).Explosion_Tick <= 0 then
+               Bombs (I).Active := False;
+               if not Player_Dead then
+                  Check_Level_Cleared;
+               end if;
+            else
+               Check_Explosion_Damage (I);
+            end if;
+         end if;
+      end loop;
+   end Update_Explosions;
+
+   procedure Update_Balloon_Deaths is
+   begin
+      for I in Balloons'Range loop
+         if Balloons (I).Active then
+            if Balloons (I).Death_Tick > 0 then
+               Balloons (I).Death_Tick := Balloons (I).Death_Tick - 1;
+               if Balloons (I).Death_Tick <= 0 then
+                  Balloons (I).Active := False;
+                  if not Player_Dead then
+                     Check_Level_Cleared;
+                  end if;
+               end if;
+            end if;
+         end if;
+      end loop;
+   end Update_Balloon_Deaths;
+
+   procedure Update_Player_Death is
+   begin
+      if Player_Dead and then (Player_Death_Tick > 0) then
+         Player_Death_Tick := Player_Death_Tick - 1;
+         if (Player_Death_Tick = 0) and then (Lives > 0) then
+            Request_Level_Change (Retry_Level);
+         end if;
+      end if;
+   end Update_Player_Death;
+
+   procedure Update_Balloon_Movement is
+   begin
+      Balloon_Tick := Balloon_Tick + 1;
+      if Balloon_Tick >= Settings.Balloon_Move_Tick_Rate then
+         Balloon_Tick := 0;
+         Move_Balloons;
+      end if;
+   end Update_Balloon_Movement;
+
+   procedure Tick (Second_Elapsed : Boolean := False) is
+   begin
+      if Second_Elapsed then
+         Update_Balloon_Mode;
+         Update_Bomb_Timers;
+      end if;
+
+      Update_Explosions;
+      Update_Balloon_Deaths;
+      Update_Player_Death;
+      Update_Balloon_Movement;
+      Apply_Pending_Level_Change;
+   end Tick;
+
+   function Handle_Restart return Boolean is
+   begin
+      if Player_Dead and then (Player_Death_Tick = 0) then
+         if Lives = 0 then
+            return True;
+         else
+            Reset_Level (New_Layout => False);
+         end if;
+      elsif not Player_Dead then
+         Reset_Level (New_Layout => False);
+      end if;
+      return False;
+   end Handle_Restart;
+
+   function Is_Game_Over return Boolean is
+   begin
+      return Player_Dead and then (Player_Death_Tick = 0) and then (Lives = 0);
+   end Is_Game_Over;
+
+   function Choose_Item return Maze.Cell_Type is
+      Item_Roll : constant Integer :=
+        Random_Utils.Random_Below (Gen, 100) + 1;
+   begin
+      if Item_Roll <= Settings.Item_Life_Prob then
+         return Maze.Item_Life;
+      elsif Item_Roll <=
+        Settings.Item_Life_Prob + Settings.Item_Score_Prob
+      then
+         return Maze.Item_Score;
+      else
+         return Maze.Door;
+      end if;
+   end Choose_Item;
+
+   procedure Destroy_Brick (R, C : Integer) is
+      Roll : constant Integer :=
+        Random_Utils.Random_Below (Gen, 100) + 1;
+   begin
+      Score := Score + Score_Brick;
+      if Roll <= Settings.Item_Appear_Prob then
+         Grid (R, C) := Choose_Item;
+      else
+         Grid (R, C) := Maze.Empty;
+      end if;
+   end Destroy_Brick;
+
+   procedure Apply_Explosion_Terrain (TR, TC : Integer) is
+   begin
+      if not Maze.In_Bounds (TR, TC) then
+         return;
+      end if;
+
+      if Grid (TR, TC) = Maze.Brick then
+         Destroy_Brick (TR, TC);
+      elsif Grid (TR, TC) = Maze.Item_Life
+        or else Grid (TR, TC) = Maze.Item_Score
+      then
+         Grid (TR, TC) := Maze.Empty;
+      end if;
+   end Apply_Explosion_Terrain;
+
+   procedure Apply_Explosion_Damage (TR, TC : Integer) is
+   begin
+      if not Maze.In_Bounds (TR, TC) then
+         return;
+      end if;
+      if Grid (TR, TC) = Wall then
+         return;
+      end if;
+
+      if (Player_Row = TR) and then (Player_Col = TC)
+        and then (not Player_Dead)
+      then
+         Lose_Life;
+      end if;
+
+      for J in Balloons'Range loop
+         if Balloons (J).Active
+           and then (Balloons (J).Death_Tick = 0)
+           and then (Balloons (J).Row = TR)
+           and then (Balloons (J).Col = TC)
+         then
+            Balloons (J).Death_Tick := Settings.Balloon_Death_Ticks;
+            if Global_Balloon_Mode = Friendly then
+               Score := Score + Score_Balloon_F;
+            else
+               Score := Score + Score_Balloon_H;
+            end if;
+         end if;
+      end loop;
+   end Apply_Explosion_Damage;
+
    procedure Check_Explosion_Damage (B_Idx : Integer) is
       BR : constant Integer := Bombs (B_Idx).Row;
       BC : constant Integer := Bombs (B_Idx).Col;
    begin
-      for DR in Integer range -1 .. 1 loop
-         for DC in Integer range -1 .. 1 loop
-            if abs (DR) + abs (DC) <= 1 then
-               declare
-                  TR : constant Integer := BR + DR;
-                  TC : constant Integer := BC + DC;
-               begin
-                  if (TR in 1 .. Maze.Max_Rows)
-                    and then (TC in 1 .. Maze.Max_Cols)
-                  then
-                     if Grid (TR, TC) /= Wall then
-                        if (Player_Row = TR) and then (Player_Col = TC)
-                          and then (not Player_Dead)
-                        then
-                           Lose_Life;
-                        end if;
-
-                        for J in Balloons'Range loop
-                           if Balloons (J).Active
-                             and then (Balloons (J).Death_Tick = 0)
-                             and then (Balloons (J).Row = TR)
-                             and then (Balloons (J).Col = TC)
-                           then
-                              Balloons (J).Death_Tick :=
-                                Settings.Balloon_Death_Ticks;
-                              if Global_Balloon_Mode = Friendly then
-                                 Score := Score + Score_Balloon_F;
-                              else
-                                 Score := Score + Score_Balloon_H;
-                              end if;
-                           end if;
-                        end loop;
-                     end if;
-                  end if;
-               end;
-            end if;
-         end loop;
+      for Offset of Maze.Explosion_Offsets loop
+         Apply_Explosion_Damage (BR + Offset.DR, BC + Offset.DC);
       end loop;
    end Check_Explosion_Damage;
 
@@ -122,53 +419,10 @@ package body Game_Logic is
       BC : constant Integer := Bombs (B_Idx).Col;
    begin
       Bombs (B_Idx).Explosion_Tick := Explosion_Duration_Ticks;
-      for DR in Integer range -1 .. 1 loop
-         for DC in Integer range -1 .. 1 loop
-            if abs (DR) + abs (DC) <= 1 then
-               declare
-                  TR : constant Integer := BR + DR;
-                  TC : constant Integer := BC + DC;
-               begin
-                  if (TR in 1 .. Maze.Max_Rows)
-                    and then (TC in 1 .. Maze.Max_Cols)
-                  then
-                     if Grid (TR, TC) = Brick then
-                        Score := Score + Score_Brick;
-                        declare
-                           Roll : constant Integer :=
-                             (abs (Rand_Int.Random (Gen)) mod 100) + 1;
-                        begin
-                           if Roll <= Settings.Item_Appear_Prob then
-                              declare
-                                 Item_Roll : constant Integer :=
-                                   (abs (Rand_Int.Random (Gen)) mod 100) + 1;
-                              begin
-                                 if Item_Roll <= Settings.Item_Life_Prob then
-                                    Grid (TR, TC) := Item_Life;
-                                 elsif Item_Roll <=
-                                   Settings.Item_Life_Prob +
-                                     Settings.Item_Score_Prob
-                                 then
-                                    Grid (TR, TC) := Item_Score;
-                                 else
-                                    Grid (TR, TC) := Door;
-                                 end if;
-                              end;
-                           else
-                              Grid (TR, TC) := Empty;
-                           end if;
-                        end;
-                     elsif Grid (TR, TC) = Item_Life
-                       or else Grid (TR, TC) = Item_Score
-                     then
-                        Grid (TR, TC) := Empty;
-                     end if;
-                  end if;
-               end;
-            end if;
-         end loop;
-       end loop;
-    end Explode_Bomb;
+      for Offset of Maze.Explosion_Offsets loop
+         Apply_Explosion_Terrain (BR + Offset.DR, BC + Offset.DC);
+      end loop;
+   end Explode_Bomb;
 
    procedure Move_Balloons is
       function Try_Move_Towards (B : in out Balloon_Rec) return Boolean is
@@ -185,12 +439,7 @@ package body Game_Logic is
             DR := 1;
          end if;
 
-         if DR /= 0
-           and then
-           (Grid (B.Row + DR, B.Col) = Maze.Empty or
-            Grid (B.Row + DR, B.Col) = Maze.Item_Life or
-            Grid (B.Row + DR, B.Col) = Maze.Item_Score)
-         then
+         if DR /= 0 and then Balloon_Can_Enter (B.Row + DR, B.Col) then
             B.Row := B.Row + DR;
             return True;
          end if;
@@ -201,12 +450,7 @@ package body Game_Logic is
             DC := 1;
          end if;
 
-         if DC /= 0
-           and then
-           (Grid (B.Row, B.Col + DC) = Maze.Empty or
-            Grid (B.Row, B.Col + DC) = Maze.Item_Life or
-            Grid (B.Row, B.Col + DC) = Maze.Item_Score)
-         then
+         if DC /= 0 and then Balloon_Can_Enter (B.Row, B.Col + DC) then
             B.Col := B.Col + DC;
             return True;
          end if;
@@ -217,19 +461,15 @@ package body Game_Logic is
       procedure Random_Move (B : in out Balloon_Rec) is
          Try_Dir : Integer;
       begin
-         Try_Dir := (abs (Rand_Int.Random (Gen)) mod 4);
+         Try_Dir := Random_Utils.Random_Below (Gen, 4);
 
           if B.Dir_R /= 0 or B.Dir_C /= 0 then
              declare
                 NR : constant Integer := B.Row + B.Dir_R;
                 NC : constant Integer := B.Col + B.Dir_C;
              begin
-                if NR in 1 .. Maze.Max_Rows and then NC in 1 .. Maze.Max_Cols
-                  and then (Grid (NR, NC) = Maze.Empty or
-                            Grid (NR, NC) = Maze.Item_Life or
-                            Grid (NR, NC) = Maze.Item_Score)
-                then
-                   if Rand_Int.Random (Gen) < 70 then
+                if Balloon_Can_Enter (NR, NC) then
+                   if Random_Utils.Random_Below (Gen, 100) < 70 then
                       B.Row := NR;
                       B.Col := NC;
                       return;
@@ -254,11 +494,7 @@ package body Game_Logic is
                   TC := TC + 1;
                end if;
 
-                if TR in 1 .. Maze.Max_Rows and then TC in 1 .. Maze.Max_Cols
-                  and then (Grid (TR, TC) = Maze.Empty or
-                            Grid (TR, TC) = Maze.Item_Life or
-                            Grid (TR, TC) = Maze.Item_Score)
-                then
+                if Balloon_Can_Enter (TR, TC) then
                   B.Dir_R := TR - B.Row;
                   B.Dir_C := TC - B.Col;
                   B.Row   := TR;
@@ -321,12 +557,7 @@ package body Game_Logic is
       end loop;
 
       if not Any_Active then
-         Current_Level := Current_Level + 1;
-         if Current_Level > Settings.Max_Levels then
-            Victory_Screen := True;
-         else
-            Reset_Level (New_Layout => True);
-         end if;
+         Request_Level_Change (Advance_Level);
       end if;
    end Check_Level_Cleared;
 
@@ -344,12 +575,7 @@ package body Game_Logic is
             Score := Score + Settings.Score_Bonus_Points;
             Grid (Player_Row, Player_Col) := Maze.Empty;
           when Maze.Door =>
-             Current_Level := Current_Level + 1;
-             if Current_Level > Settings.Max_Levels then
-                Victory_Screen := True;
-             else
-                Reset_Level (New_Layout => True);
-             end if;
+             Request_Level_Change (Advance_Level);
          when others =>
             null;
       end case;

@@ -1,7 +1,6 @@
 with Maze;
 with Settings;
-with Ada.Calendar;
-with Ada.Numerics.Discrete_Random;
+with Random_Utils;
 
 package Game_State is
    
@@ -44,13 +43,12 @@ package Game_State is
    Mode_Timer          : Integer      := 0;
    Balloon_Tick        : Integer      := 0;
 
-   Next_Tick : Ada.Calendar.Time;
+   Gen : Random_Utils.Generator;
 
-   subtype Rand_Range is Integer range 1 .. 100;
-   package Rand_Int is new Ada.Numerics.Discrete_Random (Rand_Range);
-   Gen : Rand_Int.Generator;
-
-   Quit_Requested : Boolean := False;
    Victory_Screen : Boolean := False;
+
+   type Pending_Level_Change_Kind is
+     (No_Pending_Change, Advance_Level, Retry_Level);
+   Pending_Level_Change : Pending_Level_Change_Kind := No_Pending_Change;
 
 end Game_State;

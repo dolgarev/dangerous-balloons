@@ -31,8 +31,8 @@ The game takes place in a 23x23 maze filled with walls, bricks, and deadly ballo
   - Destroying a friendly balloon (magenta): 50 points.
   - Destroying a hostile balloon (red): 100 points.
 - **Balloons**:
-  - **Friendly (Magenta)**: Moves randomly every second.
-  - **Hostile (Red)**: Actively chases the player.
+  - **Friendly (Magenta)**: Moves randomly every **0.5 seconds**.
+  - **Hostile (Red)**: Actively chases the player and also moves every **0.5 seconds**.
   - The behavior switches every **8 seconds**.
 - **Lives**: You start with **3 lives**. Touching a balloon or being caught in an explosion loses a life. Maximum lives allowed is **5**.
 - **Items (Power-ups)**:
@@ -79,6 +79,17 @@ The game takes place in a 23x23 maze filled with walls, bricks, and deadly ballo
 gprbuild -P dangerous_balloons.gpr
 ./bin/dangerous-balloons
 ```
+
+### Build with Docker
+
+If GNAT is not installed locally, build inside the Docker image:
+
+```bash
+make build
+./bin/dangerous-balloons
+```
+
+`make test` runs the regression tests in the same container. `make clean` removes the build artifacts.
 
 ## Project Structure
 
