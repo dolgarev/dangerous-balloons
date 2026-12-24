@@ -1,62 +1,35 @@
-with Ada.Command_Line;
-with Ada.Exceptions;
-with Ada.Text_IO; use Ada.Text_IO;
-
 with Maze; use type Maze.Cell_Type;
 with Game_State; use Game_State;
-with Game_Logic;
 with Random_Utils;
+with Test_Support;
 
 procedure Test_Maze_Random is
-   Failures : Natural := 0;
-
-   procedure Assert (Condition : Boolean; Message : String) is
-   begin
-      if Condition then
-         Put_Line ("PASS: " & Message);
-      else
-         Failures := Failures + 1;
-         Put_Line ("FAIL: " & Message);
-      end if;
-   end Assert;
-
-   function Same_Grid (Left, Right : Maze.Grid_Type) return Boolean is
-   begin
-      for R in 1 .. Maze.Max_Rows loop
-         for C in 1 .. Maze.Max_Cols loop
-            if Left (R, C) /= Right (R, C) then
-               return False;
-            end if;
-         end loop;
-      end loop;
-      return True;
-   end Same_Grid;
 
    procedure Test_Deterministic_Seed is
       First_Grid  : Maze.Grid_Type;
       Second_Grid : Maze.Grid_Type;
       Other_Grid  : Maze.Grid_Type;
    begin
-      Game_Logic.Reset_Game (Seed => 42, Keep_Level => False);
+      Test_Support.Reset_With_Seed (Seed => 42, Keep_Level => False);
       First_Grid := Grid;
-      Game_Logic.Reset_Game (Seed => 42, Keep_Level => False);
+      Test_Support.Reset_With_Seed (Seed => 42, Keep_Level => False);
       Second_Grid := Grid;
 
-      Assert (Same_Grid (First_Grid, Second_Grid),
+      Test_Support.Assert (Test_Support.Same_Grid (First_Grid, Second_Grid),
               "same game seed produces the same maze");
 
-      Game_Logic.Reset_Game (Seed => 43, Keep_Level => False);
+      Test_Support.Reset_With_Seed (Seed => 43, Keep_Level => False);
       Other_Grid := Grid;
 
-      Assert (not Same_Grid (First_Grid, Other_Grid),
+      Test_Support.Assert (not Test_Support.Same_Grid (First_Grid, Other_Grid),
               "different game seeds produce different mazes");
 
-      Game_Logic.Reset_Game (Seed => 1_234_567_890, Keep_Level => False);
+      Test_Support.Reset_With_Seed (Seed => 1_234_567_890, Keep_Level => False);
       First_Grid := Grid;
-      Game_Logic.Reset_Game (Seed => 1_234_567_890, Keep_Level => False);
+      Test_Support.Reset_With_Seed (Seed => 1_234_567_890, Keep_Level => False);
       Second_Grid := Grid;
 
-      Assert (Same_Grid (First_Grid, Second_Grid),
+      Test_Support.Assert (Test_Support.Same_Grid (First_Grid, Second_Grid),
               "wide game seed remains deterministic");
    end Test_Deterministic_Seed;
 
@@ -69,11 +42,11 @@ procedure Test_Maze_Random is
       Duplicate : Boolean;
    begin
       for Seed in 1 .. 200 loop
-         Game_Logic.Reset_Game (Seed => Seed, Keep_Level => False);
+         Test_Support.Reset_With_Seed (Seed => Seed, Keep_Level => False);
          Duplicate := False;
 
          for I in 1 .. Count loop
-            if Same_Grid (Seen (I), Grid) then
+            if Test_Support.Same_Grid (Seen (I), Grid) then
                Duplicate := True;
                exit;
             end if;
@@ -85,7 +58,7 @@ procedure Test_Maze_Random is
          end if;
       end loop;
 
-      Assert (Count > 100,
+      Test_Support.Assert (Count > 100,
               "RNG produces more than 100 distinct maze layouts");
    end Test_More_Than_100_Mazes;
 
@@ -107,7 +80,7 @@ procedure Test_Maze_Random is
          end if;
       end loop;
 
-      Assert (Min_Seed >= 1
+      Test_Support.Assert (Min_Seed >= 1
                 and then Max_Seed <= Random_Utils.Pool_Size
                 and then Max_Seed > 100,
               "maze seed covers a range wider than 100 values");
@@ -135,10 +108,12 @@ procedure Test_Maze_Random is
          end if;
       end loop;
 
-      Assert (Balanced, Message);
+      Test_Support.Assert (Balanced, Message);
    end Test_Uniform_Random_Below;
 
 begin
+   Test_Support.Start;
+
    Test_Deterministic_Seed;
    Test_More_Than_100_Mazes;
    Test_Random_Seed_Range;
@@ -147,17 +122,8 @@ begin
    Test_Uniform_Random_Below (100, "bounded RNG is balanced for range 100");
    Test_Uniform_Random_Below (529, "bounded RNG is balanced for range 529");
 
-   if Failures = 0 then
-      Put_Line ("All maze random tests passed.");
-   else
-      Put_Line
-        ("Maze random tests failed: " & Integer'Image (Failures));
-      Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
-   end if;
+   Test_Support.Finish ("Maze random");
 exception
    when E : others =>
-      Put_Line
-        ("Unexpected test error: " &
-         Ada.Exceptions.Exception_Information (E));
-      Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
+      Test_Support.Report_Unexpected_Error (E);
 end Test_Maze_Random;
