@@ -135,6 +135,7 @@ begin
       end if;
 
       Game_Logic.Reset_Game (Keep_Level => True);
+      Next_Tick := Clock + 1.0;
 
       Game_Loop :
       loop
@@ -152,6 +153,7 @@ begin
                exit Game_Loop;
             end if;
             Game_Logic.Reset_Game;
+            Next_Tick := Clock + 1.0;
             Set_Timeout_Mode (Standard_Window, Non_Blocking, 0);
          end if;
 

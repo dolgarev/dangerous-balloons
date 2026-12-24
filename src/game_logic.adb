@@ -1,7 +1,6 @@
 with Settings;  use Settings;
 with Maze;      use Maze;
 with Game_State; use Game_State;
-with Ada.Calendar; use Ada.Calendar;
 
 package body Game_Logic is
 
@@ -136,7 +135,6 @@ package body Game_Logic is
       Global_Balloon_Mode := Friendly;
       Mode_Timer          := 0;
       Balloon_Tick        := 0;
-      Next_Tick           := Clock + 0.1;
    end Reset_Level;
 
    procedure Reset_Game_State (Keep_Level : Boolean) is

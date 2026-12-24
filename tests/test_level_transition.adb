@@ -1,3 +1,4 @@
+with Ada.Calendar; use type Ada.Calendar.Time;
 with Ada.Command_Line;
 with Ada.Exceptions;
 with Ada.Text_IO; use Ada.Text_IO;
@@ -46,9 +47,12 @@ procedure Test_Level_Transition is
 
    procedure Test_Tick_Transition_After_Phases is
       Expected_Level : constant Integer := Settings.Initial_Level + 1;
+      Scheduled_Tick : constant Ada.Calendar.Time :=
+        Ada.Calendar.Clock + 5.0;
    begin
       Game_Logic.Reset_Game (Seed => 101, Keep_Level => False);
       Clear_Entities;
+      Next_Tick               := Scheduled_Tick;
       Balloons (1).Active     := True;
       Balloons (1).Row        := 5;
       Balloons (1).Col        := 5;
@@ -66,7 +70,22 @@ procedure Test_Level_Transition is
               "remaining Tick phases do not run after the level transition");
       Assert (Active_Balloon_Count > 0,
               "new level spawns balloons");
+      Assert (Next_Tick = Scheduled_Tick,
+              "level transition preserves the main loop tick schedule");
    end Test_Tick_Transition_After_Phases;
+
+   procedure Test_Reset_Level_Preserves_Next_Tick is
+      Scheduled_Tick : constant Ada.Calendar.Time :=
+        Ada.Calendar.Clock + 5.0;
+   begin
+      Game_Logic.Reset_Game (Seed => 606, Keep_Level => False);
+      Next_Tick := Scheduled_Tick;
+
+      Game_Logic.Reset_Level;
+
+      Assert (Next_Tick = Scheduled_Tick,
+              "Reset_Level preserves the main loop tick schedule");
+   end Test_Reset_Level_Preserves_Next_Tick;
 
    procedure Test_Player_Death_Retry_After_Phases is
    begin
@@ -159,6 +178,7 @@ procedure Test_Level_Transition is
 
 begin
    Test_Tick_Transition_After_Phases;
+   Test_Reset_Level_Preserves_Next_Tick;
    Test_Player_Death_Retry_After_Phases;
    Test_Door_Transition_After_Move;
    Test_Door_Transition_After_Collision_Check;
