@@ -1,6 +1,5 @@
 with Maze;
 with Settings;
-with Ada.Calendar;
 with Random_Utils;
 
 package Game_State is
@@ -44,11 +43,8 @@ package Game_State is
    Mode_Timer          : Integer      := 0;
    Balloon_Tick        : Integer      := 0;
 
-   Next_Tick : Ada.Calendar.Time;
-
    Gen : Random_Utils.Generator;
 
-   Quit_Requested : Boolean := False;
    Victory_Screen : Boolean := False;
 
    type Pending_Level_Change_Kind is

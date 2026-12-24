@@ -4,6 +4,7 @@ with Maze;
 with Settings;
 with Game_State; use Game_State;
 with Game_Logic;
+with Game_Schedule;
 with Test_Support;
 
 procedure Test_Level_Transition is
@@ -12,10 +13,11 @@ procedure Test_Level_Transition is
       Expected_Level : constant Integer := Settings.Initial_Level + 1;
       Scheduled_Tick : constant Ada.Calendar.Time :=
         Ada.Calendar.Clock + 5.0;
+      Schedule       : Game_Schedule.Schedule;
    begin
       Test_Support.Reset_With_Seed (Seed => 101, Keep_Level => False);
       Test_Support.Clear_Entities;
-      Next_Tick               := Scheduled_Tick;
+      Game_Schedule.Reset (Schedule, Scheduled_Tick - 1.0);
       Balloons (1).Active     := True;
       Balloons (1).Row        := 5;
       Balloons (1).Col        := 5;
@@ -33,20 +35,21 @@ procedure Test_Level_Transition is
               "remaining Tick phases do not run after the level transition");
       Test_Support.Assert (Test_Support.Active_Balloon_Count > 0,
               "new level spawns balloons");
-      Test_Support.Assert (Next_Tick = Scheduled_Tick,
+      Test_Support.Assert (Game_Schedule.Next_Tick_At (Schedule) = Scheduled_Tick,
               "level transition preserves the main loop tick schedule");
    end Test_Tick_Transition_After_Phases;
 
    procedure Test_Reset_Level_Preserves_Next_Tick is
       Scheduled_Tick : constant Ada.Calendar.Time :=
         Ada.Calendar.Clock + 5.0;
+      Schedule       : Game_Schedule.Schedule;
    begin
       Test_Support.Reset_With_Seed (Seed => 606, Keep_Level => False);
-      Next_Tick := Scheduled_Tick;
+      Game_Schedule.Reset (Schedule, Scheduled_Tick - 1.0);
 
       Game_Logic.Reset_Level;
 
-      Test_Support.Assert (Next_Tick = Scheduled_Tick,
+      Test_Support.Assert (Game_Schedule.Next_Tick_At (Schedule) = Scheduled_Tick,
               "Reset_Level preserves the main loop tick schedule");
    end Test_Reset_Level_Preserves_Next_Tick;
 

@@ -3,6 +3,7 @@ with Terminal_Interface.Curses_Constants;
 with Settings;                  use Settings;
 with Maze;                      use Maze;
 with Game_State;                use Game_State;
+with Game_Menu;
 with Ada.Strings.Fixed;
 
 package body Game_UI is
@@ -73,10 +74,26 @@ package body Game_UI is
       end;
    end Draw_Text_Clipped;
 
-   function Is_Quit_Key (Key : Key_Code) return Boolean is
+   function To_Input_Key (Key : Key_Code) return Game_Input.Key is
    begin
-      return Key = Character'Pos ('q') or else Key = Character'Pos ('Q');
-   end Is_Quit_Key;
+      if Key = Key_Cursor_Up then
+         return Game_Input.Key_Up;
+      elsif Key = Key_Cursor_Down then
+         return Game_Input.Key_Down;
+      elsif Key = Key_Cursor_Left then
+         return Game_Input.Key_Left;
+      elsif Key = Key_Cursor_Right then
+         return Game_Input.Key_Right;
+      elsif Key = Key_Resize then
+         return Game_Input.Key_Resize;
+      elsif Key = Terminal_Interface.Curses_Constants.ERR then
+         return Game_Input.Key_None;
+      elsif Integer (Key) in 0 .. 255 then
+         return Game_Input.Character_Key (Character'Val (Integer (Key)));
+      else
+         return Game_Input.Key_None;
+      end if;
+   end To_Input_Key;
 
    function Pad (V : Integer; N : Positive) return String is
       use Ada.Strings.Fixed;
@@ -298,59 +315,18 @@ package body Game_UI is
       Refresh (Standard_Window);
    end Draw_Level_Selection;
 
-   procedure Handle_Selection_Key
-     (Key : Key_Code; Current_Selection : in out Integer; Done : out Boolean)
+   procedure Show_Level_Selection
+     (Selected_Level : out Integer;
+      Quit           : out Boolean)
    is
-   begin
-      Done := False;
-
-      if Key = Terminal_Interface.Curses_Constants.ERR
-        or else Key = Key_Resize
-      then
-         return;
-      end if;
-
-      if Is_Quit_Key (Key) then
-         Quit_Requested := True;
-         Done := True;
-         return;
-      end if;
-
-      case Key is
-         when Key_Cursor_Up | Key_Cursor_Right | Character'Pos ('w') |
-           Character'Pos ('W') | Character'Pos ('d') |
-           Character'Pos ('D') =>
-            if Current_Selection < Settings.Max_Levels then
-               Current_Selection := Current_Selection + 1;
-            else
-               Current_Selection := 1;
-            end if;
-         when Key_Cursor_Down | Key_Cursor_Left | Character'Pos ('s') |
-           Character'Pos ('S') | Character'Pos ('a') |
-           Character'Pos ('A') =>
-            if Current_Selection > 1 then
-               Current_Selection := Current_Selection - 1;
-            else
-               Current_Selection := Settings.Max_Levels;
-            end if;
-         when Character'Pos (' ') | Character'Pos (ASCII.LF) |
-           Character'Pos (ASCII.CR) =>
-            Current_Level := Current_Selection;
-            Done := True;
-         when others =>
-            null;
-      end case;
-   end Handle_Selection_Key;
-
-   procedure Show_Level_Selection is
       L_S               : Line_Count;
       C_S               : Column_Count;
       Row               : Line_Position;
       Current_Selection : Integer := 1;
+      Outcome           : Game_Menu.Menu_Outcome;
    begin
-      if Quit_Requested then
-         return;
-      end if;
+      Selected_Level := Settings.Initial_Level;
+      Quit := False;
 
       Set_Timeout_Mode (Standard_Window, Blocking, 0);
 
@@ -360,11 +336,20 @@ package body Game_UI is
          Draw_Level_Selection (Row, Current_Selection);
 
          declare
-            Key  : constant Key_Code := Get_Keystroke (Standard_Window);
-            Done : Boolean;
+            Key : constant Game_Input.Key :=
+              To_Input_Key (Get_Keystroke (Standard_Window));
          begin
-            Handle_Selection_Key (Key, Current_Selection, Done);
-            exit when Done;
+            Game_Menu.Handle_Key (Key, Current_Selection, Outcome);
+            case Outcome is
+               when Game_Menu.Confirmed =>
+                  Selected_Level := Current_Selection;
+                  exit;
+               when Game_Menu.Quit_Requested =>
+                  Quit := True;
+                  exit;
+               when Game_Menu.Continue_Selection =>
+                  null;
+            end case;
          end;
       end loop;
    end Show_Level_Selection;

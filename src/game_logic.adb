@@ -139,7 +139,6 @@ package body Game_Logic is
          Current_Level := Settings.Initial_Level;
       end if;
       Victory_Screen := False;
-      Quit_Requested := False;
       Reset_Level (New_Layout => True);
    end Reset_Game_State;
 

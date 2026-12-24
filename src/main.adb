@@ -1,5 +1,4 @@
 with Terminal_Interface.Curses; use Terminal_Interface.Curses;
-with Terminal_Interface.Curses_Constants;
 with Ada.Exceptions;            use Ada.Exceptions;
 with Ada.Text_IO;
 with Ada.Calendar;              use Ada.Calendar;
@@ -7,19 +6,18 @@ with Ada.Calendar;              use Ada.Calendar;
 with Game_State;                use Game_State;
 with Game_UI;
 with Game_Logic;
+with Game_Input;
+with Game_Schedule;
 
 procedure Main is
-   Ch : Key_Code;
+   Schedule : Game_Schedule.Schedule;
 
    procedure Update_Game_State is
       Was_Dying_No_Lives : constant Boolean :=
         Player_Dead and then (Player_Death_Tick > 0) and then (Lives = 0);
-      Second_Elapsed     : constant Boolean := Clock >= Next_Tick;
+      Second_Elapsed     : Boolean;
    begin
-      if Second_Elapsed then
-         Next_Tick := Clock + 1.0;
-      end if;
-
+      Game_Schedule.Update (Schedule, Clock, Second_Elapsed);
       Game_Logic.Tick (Second_Elapsed => Second_Elapsed);
 
       if Was_Dying_No_Lives then
@@ -27,68 +25,37 @@ procedure Main is
       end if;
    end Update_Game_State;
 
-   function Key_To_Direction
-     (Key : Key_Code; Direction : out Game_Logic.Direction) return Boolean
-   is
+   procedure Handle_Player_Input (Key : Game_Input.Key) is
    begin
-      Direction := Game_Logic.Up;
-
-      if Key = Key_Cursor_Up
-        or else Key = Character'Pos ('w')
-        or else Key = Character'Pos ('W')
-      then
-         Direction := Game_Logic.Up;
-         return True;
-      elsif Key = Key_Cursor_Down
-        or else Key = Character'Pos ('s')
-        or else Key = Character'Pos ('S')
-      then
-         Direction := Game_Logic.Down;
-         return True;
-      elsif Key = Key_Cursor_Left
-        or else Key = Character'Pos ('a')
-        or else Key = Character'Pos ('A')
-      then
-         Direction := Game_Logic.Left;
-         return True;
-      elsif Key = Key_Cursor_Right
-        or else Key = Character'Pos ('d')
-        or else Key = Character'Pos ('D')
-      then
-         Direction := Game_Logic.Right;
-         return True;
-      else
-         return False;
-      end if;
-   end Key_To_Direction;
-
-   procedure Handle_Player_Input (Key : Key_Code) is
-      Direction : Game_Logic.Direction;
-   begin
-      if Key = Character'Pos (' ') then
-         Game_Logic.Place_Bomb;
-      elsif Key_To_Direction (Key, Direction) then
-         Game_Logic.Move_Player (Direction);
-      end if;
+      case Game_Input.To_Player_Action (Key) is
+         when Game_Input.No_Action =>
+            null;
+         when Game_Input.Move_Up =>
+            Game_Logic.Move_Player (Game_Logic.Up);
+         when Game_Input.Move_Down =>
+            Game_Logic.Move_Player (Game_Logic.Down);
+         when Game_Input.Move_Left =>
+            Game_Logic.Move_Player (Game_Logic.Left);
+         when Game_Input.Move_Right =>
+            Game_Logic.Move_Player (Game_Logic.Right);
+         when Game_Input.Place_Bomb =>
+            Game_Logic.Place_Bomb;
+      end case;
    end Handle_Player_Input;
 
    function Wait_For_Victory_Input return Boolean is
-      Key : Key_Code;
+      Key : Game_Input.Key;
    begin
       loop
-         Key := Get_Keystroke (Standard_Window);
-         if Key = Key_Resize then
+         Key := Game_UI.To_Input_Key (Get_Keystroke (Standard_Window));
+         if Game_Input.Is_Resize_Key (Key) then
             Game_UI.Draw_Victory;
-         else
-            exit when Key = Character'Pos (' ')
-              or else Key = Character'Pos (ASCII.LF)
-              or else Key = Character'Pos (ASCII.CR);
-            if Game_UI.Is_Quit_Key (Key) then
-               return True;
-            end if;
+         elsif Game_Input.Is_Confirm_Key (Key) then
+            return False;
+         elsif Game_Input.Is_Quit_Key (Key) then
+            return True;
          end if;
       end loop;
-      return False;
    end Wait_For_Victory_Input;
 
 begin
@@ -117,26 +84,36 @@ begin
 
    Main_Loop :
    loop
-      Quit_Requested := False;
-
       Game_UI.Draw_Splash;
       Set_Timeout_Mode (Standard_Window, Blocking, 0);
-      loop
-         Ch := Get_Keystroke (Standard_Window);
-         exit when Ch /= Key_Resize;
-         Game_UI.Draw_Splash;
-      end loop;
-      if Game_UI.Is_Quit_Key (Ch) then
-         exit Main_Loop;
-      end if;
 
-      Game_UI.Show_Level_Selection;
-      if Quit_Requested then
-         exit Main_Loop;
-      end if;
+      declare
+         Key : Game_Input.Key;
+      begin
+         loop
+            Key := Game_UI.To_Input_Key
+              (Get_Keystroke (Standard_Window));
+            exit when not Game_Input.Is_Resize_Key (Key);
+            Game_UI.Draw_Splash;
+         end loop;
+         if Game_Input.Is_Quit_Key (Key) then
+            exit Main_Loop;
+         end if;
+      end;
+
+      declare
+         Selected_Level : Integer;
+         Quit           : Boolean;
+      begin
+         Game_UI.Show_Level_Selection (Selected_Level, Quit);
+         if Quit then
+            exit Main_Loop;
+         end if;
+         Current_Level := Selected_Level;
+      end;
 
       Game_Logic.Reset_Game (Keep_Level => True);
-      Next_Tick := Clock + 1.0;
+      Game_Schedule.Reset (Schedule, Clock);
 
       Game_Loop :
       loop
@@ -150,32 +127,33 @@ begin
             Game_UI.Draw_Victory;
             Set_Timeout_Mode (Standard_Window, Blocking, 0);
             if Wait_For_Victory_Input then
-               Quit_Requested := True;
                exit Game_Loop;
             end if;
             Game_Logic.Reset_Game;
-            Next_Tick := Clock + 1.0;
+            Game_Schedule.Reset (Schedule, Clock);
             Set_Timeout_Mode (Standard_Window, Non_Blocking, 0);
          end if;
 
-         Ch := Get_Keystroke (Standard_Window);
-         if Game_UI.Is_Quit_Key (Ch) then
-            exit Game_Loop;
-         elsif Ch = Key_Resize then
-            null;
-         elsif Ch = Character'Pos ('r') or else Ch = Character'Pos ('R') then
-            if Game_Logic.Handle_Restart then
+         declare
+            Key : constant Game_Input.Key :=
+              Game_UI.To_Input_Key (Get_Keystroke (Standard_Window));
+         begin
+            if Game_Input.Is_Quit_Key (Key) then
                exit Game_Loop;
+            elsif Game_Input.Is_Resize_Key (Key) then
+               null;
+            elsif Game_Input.Is_Restart_Key (Key) then
+               if Game_Logic.Handle_Restart then
+                  exit Game_Loop;
+               end if;
+            elsif Game_Logic.Is_Game_Over then
+               if Game_Input.Is_Space_Key (Key) then
+                  exit Game_Loop;
+               end if;
+            elsif not Player_Dead then
+               Handle_Player_Input (Key);
             end if;
-         elsif Game_Logic.Is_Game_Over then
-            if Ch = Character'Pos (' ') then
-               exit Game_Loop;
-            end if;
-         elsif (not Player_Dead)
-           and then (Ch /= Terminal_Interface.Curses_Constants.ERR)
-         then
-            Handle_Player_Input (Ch);
-         end if;
+         end;
 
          delay 0.05;
       end loop Game_Loop;

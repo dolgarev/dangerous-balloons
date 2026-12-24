@@ -5,7 +5,8 @@ project Tests is
    for Main use
      ("test_level_transition.adb", "test_balloon_spawn.adb",
       "test_maze_random.adb", "test_maze_rules.adb",
-      "test_game_rules.adb", "test_game_flow.adb");
+      "test_game_rules.adb", "test_game_flow.adb",
+      "test_input_logic.adb");
    for Languages use ("Ada");
 
    package Builder is
@@ -15,6 +16,7 @@ project Tests is
       for Executable ("test_maze_rules.adb") use "test_maze_rules";
       for Executable ("test_game_rules.adb") use "test_game_rules";
       for Executable ("test_game_flow.adb") use "test_game_flow";
+      for Executable ("test_input_logic.adb") use "test_input_logic";
    end Builder;
 
    package Compiler is

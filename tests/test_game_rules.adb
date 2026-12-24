@@ -60,7 +60,6 @@ procedure Test_Game_Rules is
       Lives := 1;
       Current_Level := 4;
       Victory_Screen := True;
-      Quit_Requested := True;
       Player_Row := 7;
       Player_Col := 9;
       Player_Dead := True;
@@ -79,9 +78,8 @@ procedure Test_Game_Rules is
         (Score = 0
            and then Lives = Settings.Initial_Lives
            and then Current_Level = Settings.Initial_Level
-           and then not Victory_Screen
-           and then not Quit_Requested,
-         "Reset_Game resets score, lives, level, victory, and quit state");
+           and then not Victory_Screen,
+         "Reset_Game resets score, lives, level, and victory state");
       Test_Support.Assert
         (Player_Row = 2
            and then Player_Col = 2
