@@ -80,6 +80,17 @@ gprbuild -P dangerous_balloons.gpr
 ./bin/dangerous-balloons
 ```
 
+### Build with Docker
+
+If GNAT is not installed locally, build inside the Docker image:
+
+```bash
+make build
+./bin/dangerous-balloons
+```
+
+`make clean` removes the build artifacts.
+
 ## Project Structure
 
 ```text
