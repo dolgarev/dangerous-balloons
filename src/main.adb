@@ -77,11 +77,15 @@ procedure Main is
    begin
       loop
          Key := Get_Keystroke (Standard_Window);
-         exit when Key = Character'Pos (' ')
-           or else Key = Character'Pos (ASCII.LF)
-           or else Key = Character'Pos (ASCII.CR);
-         if Game_UI.Is_Quit_Key (Key) then
-            return True;
+         if Key = Key_Resize then
+            Game_UI.Draw_Victory;
+         else
+            exit when Key = Character'Pos (' ')
+              or else Key = Character'Pos (ASCII.LF)
+              or else Key = Character'Pos (ASCII.CR);
+            if Game_UI.Is_Quit_Key (Key) then
+               return True;
+            end if;
          end if;
       end loop;
       return False;
@@ -109,14 +113,7 @@ begin
          return;
    end;
 
-   if Has_Colors then
-      begin
-         Game_UI.Initialize_Colors;
-      exception
-         when others =>
-            null;
-      end;
-   end if;
+   Game_UI.Initialize_Colors;
 
    Main_Loop :
    loop
@@ -124,7 +121,11 @@ begin
 
       Game_UI.Draw_Splash;
       Set_Timeout_Mode (Standard_Window, Blocking, 0);
-      Ch := Get_Keystroke (Standard_Window);
+      loop
+         Ch := Get_Keystroke (Standard_Window);
+         exit when Ch /= Key_Resize;
+         Game_UI.Draw_Splash;
+      end loop;
       if Game_UI.Is_Quit_Key (Ch) then
          exit Main_Loop;
       end if;
@@ -160,6 +161,8 @@ begin
          Ch := Get_Keystroke (Standard_Window);
          if Game_UI.Is_Quit_Key (Ch) then
             exit Game_Loop;
+         elsif Ch = Key_Resize then
+            null;
          elsif Ch = Character'Pos ('r') or else Ch = Character'Pos ('R') then
             if Game_Logic.Handle_Restart then
                exit Game_Loop;

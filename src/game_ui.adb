@@ -7,6 +7,72 @@ with Ada.Strings.Fixed;
 
 package body Game_UI is
 
+   Colors_Initialized : Boolean := False;
+
+   procedure Set_Attributes
+     (Color : Color_Pair := Color_Pair'First;
+      Blink : Boolean := False;
+      Reverse_Video : Boolean := False)
+   is
+      Effective_Color : constant Color_Pair :=
+        (if Colors_Initialized then Color else Color_Pair'First);
+   begin
+      Set_Character_Attributes
+        (Standard_Window,
+         Attr  => (Reverse_Video => Reverse_Video,
+                   Blink         => Blink,
+                   others        => False),
+         Color => Effective_Color);
+   end Set_Attributes;
+
+   procedure Draw_Text_Clipped
+     (Row : Line_Position; Start_Col : Integer; Text : String)
+   is
+      L_Count      : Line_Count;
+      C_Count      : Column_Count;
+      Max_Col      : Integer;
+      Visible_Col  : Integer;
+      First_Offset : Integer;
+      Last_Offset  : Integer;
+   begin
+      if Text'Length = 0 then
+         return;
+      end if;
+
+      Get_Size (Standard_Window, L_Count, C_Count);
+
+      if Row < 0 or else Row >= Line_Position (L_Count) then
+         return;
+      end if;
+
+      Max_Col := Integer (C_Count) - 1;
+      if Row = Line_Position (L_Count) - 1 then
+         Max_Col := Max_Col - 1;
+      end if;
+
+      if Max_Col < 0 or else Start_Col > Max_Col then
+         return;
+      end if;
+
+      Visible_Col  := Integer'Max (0, Start_Col);
+      First_Offset := Integer'Max (0, -Start_Col);
+      Last_Offset  :=
+        Integer'Min (Text'Length - 1, Max_Col - Start_Col);
+
+      if First_Offset > Last_Offset then
+         return;
+      end if;
+
+      declare
+         First_Index : constant Positive := Text'First + First_Offset;
+         Last_Index  : constant Positive := Text'First + Last_Offset;
+      begin
+         Move_Cursor
+           (Standard_Window, Row, Column_Position (Visible_Col));
+         Add (Standard_Window, Text (First_Index .. Last_Index));
+      end;
+   end Draw_Text_Clipped;
+
    function Is_Quit_Key (Key : Key_Code) return Boolean is
    begin
       return Key = Character'Pos ('q') or else Key = Character'Pos ('Q');
@@ -27,17 +93,13 @@ package body Game_UI is
    procedure Center_Text (Row : Line_Position; Text : String) is
       L_S : Line_Count;
       C_S : Column_Count;
+      Col : Integer;
    begin
       Get_Size (Standard_Window, L_S, C_S);
-      declare
-         Col : constant Column_Position :=
-           Column_Position ((Integer (C_S) - Text'Length) / 2);
-      begin
-         if Col >= 0 and then Row >= 0 and then Row < Line_Position (L_S) then
-            Move_Cursor (Standard_Window, Row, Col);
-            Add (Standard_Window, Text);
-         end if;
-      end;
+      if Row >= 0 and then Row < Line_Position (L_S) then
+         Col := Integer'Max (0, (Integer (C_S) - Text'Length) / 2);
+         Draw_Text_Clipped (Row, Col, Text);
+      end if;
    end Center_Text;
 
    function Cell_Visible
@@ -70,82 +132,91 @@ package body Game_UI is
       Reverse_Video : Boolean := False)
    is
    begin
-      if Cell_Visible (L_Off, C_Off, R, C, L_Count, C_Count) then
+      if Cell_Visible (L_Off, C_Off, R, C, L_Count, C_Count)
+        and then not
+          (L_Off + Line_Position (R - 1) = Line_Position (L_Count) - 1
+           and then C_Off + Column_Position (C - 1) =
+             Column_Position (C_Count) - 1)
+      then
          Move_To_Cell (L_Off, C_Off, R, C);
-         Set_Character_Attributes
-           (Standard_Window,
-            Attr  => (Reverse_Video => Reverse_Video,
-                      Blink         => Blink,
-                      others        => False),
-            Color => Color);
+         Set_Attributes
+           (Color         => Color,
+            Blink         => Blink,
+            Reverse_Video => Reverse_Video);
          Add (Standard_Window, Text);
       end if;
    end Draw_Cell;
 
    procedure Draw_Message
      (L_Off : Line_Position; C_Off : Column_Position;
-      L_Count : Line_Count;
+      L_Count : Line_Count; C_Count : Column_Count;
       Row_Offset : Integer;
       Text : String;
       Color : Color_Pair;
       Blink : Boolean := False)
    is
+      Row           : constant Line_Position :=
+        L_Off + Line_Position (Row_Offset);
+      Maze_Left     : constant Integer := Integer (C_Off);
+      Maze_Right    : constant Integer :=
+        Integer'Min (Integer (C_Count), Maze_Left + Maze.Max_Cols);
+      Visible_Width : constant Integer :=
+        Integer'Max (0, Maze_Right - Maze_Left);
+      Start_Col     : constant Integer :=
+        Maze_Left + Integer'Max (0, (Visible_Width - Text'Length) / 2);
    begin
-      if Integer (L_Off) + Row_Offset < Integer (L_Count) then
-         Move_Cursor
-           (Standard_Window,
-            L_Off + Line_Position (Row_Offset),
-            C_Off + Column_Position ((Maze.Max_Cols - Text'Length) / 2));
-         Set_Character_Attributes
-           (Standard_Window,
-            Attr  => (Blink => Blink, others => False),
-            Color => Color);
-         Add (Standard_Window, Text);
+      if Row >= 0 and then Row < Line_Position (L_Count)
+        and then Visible_Width > 0
+      then
+         Set_Attributes (Color => Color, Blink => Blink);
+         Draw_Text_Clipped (Row, Start_Col, Text);
       end if;
    end Draw_Message;
 
    procedure Draw_Status_Line
      (L_Off : Line_Position; L_Count : Line_Count; C_Count : Column_Count)
    is
-      Status  : constant String  :=
+      Status    : constant String :=
         " LEVEL: " & Pad (Current_Level, 2) & "   SCORE: " &
         Pad (Score, 5) & "   LIVES: " & Pad (Lives, 2) & " ";
-      Padding : constant Integer :=
-        (Integer (C_Count) - Status'Length) / 2;
-      Pad_Str :
-        constant String
-          (1 .. (if Padding > 0 then Padding else 0)) :=
-        [others => ' '];
+      Row       : constant Line_Position :=
+        L_Off + Line_Position (Maze.Max_Rows + 1);
+      Start_Col : constant Integer :=
+        Integer'Max (0, (Integer (C_Count) - Status'Length) / 2);
    begin
-      if Integer (L_Off) + Maze.Max_Rows + 1 < Integer (L_Count) then
-         Move_Cursor
-           (Standard_Window,
-            L_Off + Line_Position (Maze.Max_Rows + 1), 0);
-         Set_Character_Attributes
-           (Standard_Window, Color => Color_Status_ID);
-         Add (Standard_Window, Pad_Str & Status);
+      if Row >= 0 and then Row < Line_Position (L_Count) then
+         Set_Attributes (Color => Color_Status_ID);
+         Draw_Text_Clipped (Row, Start_Col, Status);
       end if;
    end Draw_Status_Line;
 
    procedure Initialize_Colors is
    begin
-      Start_Color;
-      Init_Pair (Color_Wall_ID, White, Blue);
-      Init_Pair (Color_Brick_ID, Yellow, Blue);
-      Init_Pair (Color_Empty_ID, Green, Black);
-      Init_Pair (Color_Player_ID, Cyan, Black);
-      Init_Pair (Color_Bomb_ID, White, Red);
-      Init_Pair (Color_Dead_ID, White, Red);
-      Init_Pair (Color_Balloon_F_ID, Magenta, Black);
-      Init_Pair (Color_Balloon_H_ID, Red, Black);
-      Init_Pair (Color_Balloon_D_ID, White, Black);
-      Init_Pair (Color_Status_ID, White, Black);
-      Init_Pair (Color_Item_Life_ID, Green, Blue);
-      Init_Pair (Color_Item_Score_ID, Yellow, Blue);
-      Init_Pair (Color_Door_ID, White, Blue);
-   exception
-      when others =>
-         null;
+      Colors_Initialized := False;
+      if not Has_Colors then
+         return;
+      end if;
+
+      begin
+         Start_Color;
+         Init_Pair (Color_Wall_ID, White, Blue);
+         Init_Pair (Color_Brick_ID, Yellow, Blue);
+         Init_Pair (Color_Empty_ID, Green, Black);
+         Init_Pair (Color_Player_ID, Cyan, Black);
+         Init_Pair (Color_Bomb_ID, White, Red);
+         Init_Pair (Color_Dead_ID, White, Red);
+         Init_Pair (Color_Balloon_F_ID, Magenta, Black);
+         Init_Pair (Color_Balloon_H_ID, Red, Black);
+         Init_Pair (Color_Balloon_D_ID, White, Black);
+         Init_Pair (Color_Status_ID, White, Black);
+         Init_Pair (Color_Item_Life_ID, Green, Blue);
+         Init_Pair (Color_Item_Score_ID, Yellow, Blue);
+         Init_Pair (Color_Door_ID, White, Blue);
+         Colors_Initialized := True;
+      exception
+         when others =>
+            Colors_Initialized := False;
+      end;
    end Initialize_Colors;
 
    procedure Draw_Splash is
@@ -159,12 +230,7 @@ package body Game_UI is
       procedure Safe_Print (R_Off : Integer; Text : String) is
          Target_Row : constant Line_Position := Row + Line_Position (R_Off);
       begin
-         if Target_Row >= 0 and then Target_Row < Line_Position (L_S)
-           and then Col_A >= 0
-         then
-            Move_Cursor (Standard_Window, Target_Row, Col_A);
-            Add (Standard_Window, Text);
-         end if;
+         Draw_Text_Clipped (Target_Row, Integer (Col_A), Text);
       end Safe_Print;
    begin
       Get_Size (Standard_Window, L_S, C_S);
@@ -175,7 +241,7 @@ package body Game_UI is
 
       Erase (Standard_Window);
 
-      Set_Character_Attributes (Standard_Window, Color => Color_Balloon_H_ID);
+      Set_Attributes (Color => Color_Balloon_H_ID);
       Safe_Print (0, "  ____");
       Safe_Print (1, " |  _ \  __ _ _ __   __ _  ___ _ __ ___  _   _ ___");
       Safe_Print (2, " | | | |/ _` | '_ \ / _` |/ _ \ '__/ _ \| | | / __|");
@@ -189,18 +255,18 @@ package body Game_UI is
       Safe_Print (10, "       | |_) | (_| | | | (_) | (_) | | | \__ \");
       Safe_Print (11, "       |____/ \__,_|_|_|\___/ \___/|_| |_|___/");
 
-      Set_Character_Attributes (Standard_Window, Color => Color_Player_ID);
+      Set_Attributes (Color => Color_Player_ID);
       Center_Text (Row + 13, "CONTROLS:");
       Center_Text (Row + 14, "  Arrows / WASD - Move your hero (@)");
       Center_Text (Row + 15, "  Space         - Place a bomb (*)");
 
-      Set_Character_Attributes (Standard_Window, Color => Color_Balloon_F_ID);
+      Set_Attributes (Color => Color_Balloon_F_ID);
       Center_Text (Row + 17, "GOAL: Destroy all balloons to advance!");
 
-      Set_Character_Attributes (Standard_Window, Color => Color_Status_ID);
+      Set_Attributes (Color => Color_Status_ID);
       Center_Text (Row + 19, "Q - Quit   R - Restart Level");
 
-      Set_Character_Attributes (Standard_Window, Color => Color_Wall_ID);
+      Set_Attributes (Color => Color_Wall_ID);
       Center_Text (Row + 21, ">>>  Press any key to start  <<<");
 
       Refresh (Standard_Window);
@@ -212,20 +278,19 @@ package body Game_UI is
    begin
       Erase (Standard_Window);
 
-      Set_Character_Attributes
-        (Standard_Window, Color => Color_Balloon_H_ID);
+      Set_Attributes (Color => Color_Balloon_H_ID);
       Center_Text (Row, "  S E L E C T   L E V E L  ");
 
-      Set_Character_Attributes (Standard_Window, Color => Color_Player_ID);
+      Set_Attributes (Color => Color_Player_ID);
       Center_Text
         (Row + 2,
          "Choose starting level (1-" & Pad (Settings.Max_Levels, 2) & ")");
 
-      Set_Character_Attributes (Standard_Window, Color => Color_Dead_ID);
+      Set_Attributes (Color => Color_Dead_ID);
       Center_Text
         (Row + 4, ">>>  Level " & Pad (Current_Selection, 2) & "  <<<");
 
-      Set_Character_Attributes (Standard_Window, Color => Color_Status_ID);
+      Set_Attributes (Color => Color_Status_ID);
       Center_Text
         (Row + 6,
          "Arrows/WASD - Select   SPACE/ENTER - Confirm   Q - Quit");
@@ -239,7 +304,9 @@ package body Game_UI is
    begin
       Done := False;
 
-      if Key = Terminal_Interface.Curses_Constants.ERR then
+      if Key = Terminal_Interface.Curses_Constants.ERR
+        or else Key = Key_Resize
+      then
          return;
       end if;
 
@@ -285,12 +352,11 @@ package body Game_UI is
          return;
       end if;
 
-      Get_Size (Standard_Window, L_S, C_S);
-      Row := Line_Position (Integer'Max (0, Integer (L_S) / 2 - 4));
-
       Set_Timeout_Mode (Standard_Window, Blocking, 0);
 
       loop
+         Get_Size (Standard_Window, L_S, C_S);
+         Row := Line_Position (Integer'Max (0, Integer (L_S) / 2 - 4));
          Draw_Level_Selection (Row, Current_Selection);
 
          declare
@@ -365,9 +431,7 @@ package body Game_UI is
                   end if;
                end;
             end loop;
-            Set_Character_Attributes
-              (Standard_Window, Attr => (others => False),
-               Color => Color_Empty_ID);
+            Set_Attributes (Color => Color_Empty_ID);
          end if;
       end loop;
    end Draw_Explosions;
@@ -448,17 +512,17 @@ package body Game_UI is
 
    procedure Draw_Game_Over
      (L_Off : Line_Position; C_Off : Column_Position;
-      L_Count : Line_Count)
+      L_Count : Line_Count; C_Count : Column_Count)
    is
    begin
       if Player_Dead and then Lives = 0 then
          Draw_Message
-           (L_Off, C_Off, L_Count, Maze.Max_Rows,
+           (L_Off, C_Off, L_Count, C_Count, Maze.Max_Rows,
             "  GAME OVER  ", Color_Dead_ID, Blink => True);
 
          if Player_Death_Tick = 0 then
             Draw_Message
-              (L_Off, C_Off, L_Count, Maze.Max_Rows + 1,
+              (L_Off, C_Off, L_Count, C_Count, Maze.Max_Rows + 1,
                "PRESS SPACE TO RESTART", Color_Status_ID);
          end if;
       end if;
@@ -489,7 +553,7 @@ package body Game_UI is
          Draw_Bombs (L_Off, C_Off, L_Count, C_Count);
          Draw_Balloons (L_Off, C_Off, L_Count, C_Count);
          Draw_Player (L_Off, C_Off, L_Count, C_Count);
-         Draw_Game_Over (L_Off, C_Off, L_Count);
+         Draw_Game_Over (L_Off, C_Off, L_Count, C_Count);
 
          if not (Player_Dead and then Lives = 0
                  and then Player_Death_Tick = 0)
@@ -517,13 +581,11 @@ package body Game_UI is
 
       Row := Line_Position (Integer'Max (0, Integer (L_Count) / 2 - 2));
 
-      Set_Character_Attributes (Standard_Window, Color => Color_Balloon_F_ID);
+      Set_Attributes (Color => Color_Balloon_F_ID);
       Center_Text (Row, M1);
       Center_Text (Row + 1, M2);
 
-      Set_Character_Attributes
-        (Standard_Window, Attr => (Blink => True, others => False),
-         Color                 => Color_Player_ID);
+      Set_Attributes (Color => Color_Player_ID, Blink => True);
       Center_Text (Row + 3, M3);
 
       L_Off :=
